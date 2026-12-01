@@ -93,11 +93,12 @@ _STYLES = (
     "QPlainTextEdit#DataPreview { background: %(surface)s; color: %(text)s;"
     " border: 1px solid %(border_soft)s; padding: 8px; }",
     "QPushButton { background: %(surface)s; color: %(text)s;"
-    " border: 1px solid %(border)s; border-radius: 4px; padding: 5px 12px; }",
+    " border: 1px solid %(border)s; border-radius: 4px; padding: 5px 12px;"
+    " outline: none; }",
     "QPushButton:hover { background: #e8edf3; border-color: %(accent)s; }",
     "QPushButton:pressed { background: #bfdbfe; border-color: #1e40af;"
     " padding-top: 6px; padding-bottom: 4px; }",
-    "QPushButton:focus { border-color: #1e40af; outline: 1px solid #1e40af; }",
+    "QPushButton:focus { outline: none; }",
     "QPushButton:disabled { background: %(bar_bg)s; color: #94a3b8;"
     " border-color: #cbd5e1; }",
     "QPushButton#DangerButton { background: #fef2f2; color: #b91c1c;"

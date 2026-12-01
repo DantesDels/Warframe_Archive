@@ -292,8 +292,10 @@ class ConfigContractTests(unittest.TestCase):
         for token in (
             "QScrollArea", "QComboBox", "QComboBox QAbstractItemView",
             "QGroupBox", "alternate-background-color", "QPushButton#TagChip",
+            "QPushButton:focus { outline: none; }",
         ):
             self.assertIn(token, css)
+        self.assertNotIn("outline: 1px solid #1e40af", css)
         pal = light_palette()
         self.assertGreater(pal.color(QPalette.ColorRole.Window).lightness(), 230)
         self.assertGreater(pal.color(QPalette.ColorRole.Base).lightness(), 240)

@@ -562,6 +562,73 @@ class MalformedDataContract(unittest.TestCase):
         self.assertEqual(len(workspace.sources_for("u1")), 1)
         self.assertEqual(len(workspace.runs_for("u1")), 1)
 
+    def test_documents_tab_opens_viewer_via_button_and_double_click(self):
+        from unittest.mock import patch
+
+        from warframe_lore.v1.scraper.UI.dialogs.document_viewer import (
+            DocumentViewerDialog,
+            resolve_document_body,
+        )
+
+        _app()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            blobs = base / "blobs"
+            blobs.mkdir()
+            (blobs / "full_doc.txt").write_text(
+                "Full lore content hydrated from blob.", encoding="utf-8"
+            )
+            ws = WorkshopWorkspace(path=base / "workspace.json")
+            uni = ws.create("Warframe")
+            doc = {
+                "id": "doc-open-1",
+                "universeId": uni["id"],
+                "title": "The Second Dream",
+                "docType": "wiki",
+                "language": "en",
+                "relevance": 0.95,
+                "url": "https://wiki.warframe.com/w/The_Second_Dream",
+                "content": "Short preview...",
+                "blobRef": "full_doc.txt",
+            }
+            ws.data["documents"].append(doc)
+
+            body, blob_path = resolve_document_body(doc, ws)
+            self.assertEqual(body, "Full lore content hydrated from blob.")
+            self.assertEqual(blob_path, blobs / "full_doc.txt")
+
+            dlg = DocumentViewerDialog(doc, ws)
+            self.assertIn("Full lore content", dlg.viewer.toPlainText())
+            u_btn = dlg.findChild(QPushButton, "DocViewerOpenUrlBtn")
+            f_btn = dlg.findChild(QPushButton, "DocViewerOpenFileBtn")
+            assert u_btn is not None and f_btn is not None
+            self.assertTrue(u_btn.isEnabled())
+            self.assertTrue(f_btn.isEnabled())
+            dlg.close()
+
+            view = documents_view(ws, uni)
+            table = view.findChild(SimpleTable)
+            open_btn = view.findChild(QPushButton, "DocumentsOpenButton")
+            url_btn = view.findChild(QPushButton, "DocumentsOpenUrlButton")
+            assert table is not None and open_btn is not None and url_btn is not None
+            self.assertFalse(open_btn.isEnabled())
+            self.assertFalse(url_btn.isEnabled())
+
+            table.selectRow(0)
+            self.assertTrue(open_btn.isEnabled())
+            self.assertTrue(url_btn.isEnabled())
+
+            opened: list[str] = []
+            with patch.object(
+                DocumentViewerDialog,
+                "exec",
+                lambda self_dlg: opened.append(self_dlg.doc["id"]) or 0,
+            ):
+                open_btn.click()
+                table.doubleClicked.emit(table.model().index(0, 0))
+            self.assertEqual(opened, ["doc-open-1", "doc-open-1"])
+            view.deleteLater()
+
     def test_per_universe_capabilities_are_normalized(self):
         from warframe_lore.v1.scraper.UI.models import UniverseWorkspace
 

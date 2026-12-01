@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QStandardItem
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QStandardItem
 
 TEXT_SUFFIXES = frozenset({
     ".md", ".txt", ".json", ".jsonl", ".csv", ".sql", ".xml", ".log",
@@ -94,3 +94,23 @@ def readable_preview(path: Path) -> str:
     if len(text) > PREVIEW_LIMIT:
         text = text[:PREVIEW_LIMIT] + "\n\n[... aperçu tronqué ...]"
     return text
+
+
+def index_file_path(index: QModelIndex | QPersistentModelIndex) -> Path | None:
+    """Return the local file Path for a tree index, or None for folders/invalid."""
+    if not index.isValid():
+        return None
+    if bool(index.data(int(Qt.ItemDataRole.UserRole) + 1)):
+        return None
+    raw = str(index.data(int(Qt.ItemDataRole.UserRole)) or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    return path if path.is_file() else None
+
+
+def open_local_file(path: Path | None) -> bool:
+    """Open an existing local file with the system default application."""
+    if path is None or not path.is_file():
+        return False
+    return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))))

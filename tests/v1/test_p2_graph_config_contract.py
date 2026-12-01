@@ -357,16 +357,47 @@ class ConfigContractTests(unittest.TestCase):
             exp_alpha = base / "exports" / "alpha"
             exp_alpha.mkdir(parents=True)
             (exp_alpha / "out.json").write_text("{}", encoding="utf-8")
+            (exp_alpha / "notes.md").write_text(
+                "# Titre Lore\n\nTexte **gras**.", encoding="utf-8"
+            )
 
             tab = data_view(ws, ws.get("alpha"))
             self.assertIsNotNone(tab.findChild(QPushButton, "DangerButton"))
             self.assertIsNotNone(tab.findChild(QPlainTextEdit, "DataPreview"))
+            open_file_btn = tab.findChild(QPushButton, "DataOpenFileButton")
+            md_toggle = tab.findChild(QPushButton, "DataMarkdownToggle")
+            self.assertIsNotNone(open_file_btn)
+            self.assertIsNotNone(md_toggle)
+            assert open_file_btn is not None and md_toggle is not None
+            self.assertFalse(open_file_btn.isEnabled())
+            from PySide6.QtWidgets import QTextBrowser, QTreeView
+
+            tree = tab.findChild(QTreeView)
+            md_view = tab.findChild(QTextBrowser, "MarkdownPreview")
+            assert tree is not None and md_view is not None
+            idx = tree.model().index(0, 0)
+            tree.setCurrentIndex(idx)
+            self.assertTrue(open_file_btn.isEnabled())
+            # Selecting notes.md auto-enables Markdown preview and renders HTML
+            self.assertTrue(md_toggle.isChecked())
+            self.assertIn("Titre Lore", md_view.toHtml())
+            md_toggle.click()
+            self.assertFalse(md_toggle.isChecked())
+            opened_urls: list[str] = []
+            with patch(
+                "warframe_lore.v1.scraper.UI.views.data.tree.QDesktopServices.openUrl",
+                side_effect=lambda u: opened_urls.append(u.toLocalFile()) or True,
+            ):
+                open_file_btn.click()
+                tree.doubleClicked.emit(idx)
+            self.assertEqual(len(opened_urls), 2)
+            self.assertTrue(opened_urls[0].endswith("notes.md"))
             tab.deleteLater()
 
             stats = clear_universe_data(ws, "alpha")
             self.assertEqual(stats["documents"], 1)
             self.assertEqual(stats["blobs"], 1)
-            self.assertEqual(stats["files"], 1)
+            self.assertEqual(stats["files"], 2)
             self.assertEqual(ws.documents_for("alpha"), [])
             self.assertEqual(len(ws.documents_for("beta")), 1)
             self.assertEqual(len(ws.sources_for("alpha")), 2)

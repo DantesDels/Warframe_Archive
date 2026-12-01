@@ -1,4 +1,4 @@
-"""Data tab showing scraped/exported files with safe reset to a clean slate."""
+"""Data tab showing scraped/exported files with direct open, MD preview and reset."""
 
 from __future__ import annotations
 
@@ -6,13 +6,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QItemSelection, Qt, QUrl
+from PySide6.QtCore import QItemSelection, QModelIndex, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -22,7 +21,14 @@ from PySide6.QtWidgets import (
 )
 
 from .cleanup import clear_universe_data, export_dir_for
-from .tree import add_dir, data_roots, readable_preview
+from .markdown_preview import MarkdownPreviewPane
+from .tree import (
+    add_dir,
+    data_roots,
+    index_file_path,
+    open_local_file,
+    readable_preview,
+)
 
 
 def data_view(
@@ -30,7 +36,7 @@ def data_view(
     universe: dict[str, Any],
     on_change: Callable[[], None] | None = None,
 ) -> QWidget:
-    """Build the Data tab for one universe with preview and clear controls."""
+    """Build the Data tab for one universe with Markdown preview and file open."""
     widget = QWidget()
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(6, 6, 6, 6)
@@ -43,29 +49,26 @@ def data_view(
     roots_label.setToolTip("\n".join(map(str, roots)))
     roots_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     roots_label.setMinimumWidth(0)
-    open_btn = QPushButton("Ouvrir le dossier")
-    open_btn.setObjectName("DataOpenFolderButton")
-    clear_btn = QPushButton("Vider les données")
-    clear_btn.setObjectName("DangerButton")
+    open_file_btn = QPushButton("Ouvrir le fichier", objectName="DataOpenFileButton")
+    open_file_btn.setToolTip("Ouvrir le fichier sélectionné avec l'application système")
+    open_file_btn.setEnabled(False)
+    open_btn = QPushButton("Ouvrir le dossier", objectName="DataOpenFolderButton")
+    clear_btn = QPushButton("Vider les données", objectName="DangerButton")
     clear_btn.setToolTip(
         "Supprime les documents collectés, exécutions, exports et cache incrémental "
         "de cet Univers (conserve l'Univers et ses sources configurées)."
     )
     bar.addWidget(roots_label, 1)
+    bar.addWidget(open_file_btn)
     bar.addWidget(open_btn)
     bar.addWidget(clear_btn)
     layout.addLayout(bar)
 
     splitter = QSplitter(Qt.Orientation.Horizontal)
-    tree = QTreeView()
-    tree.setHeaderHidden(True)
-    tree.setAlternatingRowColors(True)
+    tree = QTreeView(headerHidden=True, alternatingRowColors=True)
     model = QStandardItemModel()
     tree.setModel(model)
-    preview = QPlainTextEdit()
-    preview.setObjectName("DataPreview")
-    preview.setReadOnly(True)
-    preview.setPlaceholderText("Sélectionnez un fichier pour afficher son contenu.")
+    preview = MarkdownPreviewPane(toggle_name="DataMarkdownToggle")
     splitter.addWidget(tree)
     splitter.addWidget(preview)
     splitter.setStretchFactor(0, 1)
@@ -75,12 +78,17 @@ def data_view(
     def _reload() -> None:
         _populate(model, data_roots(workspace, uid))
         tree.expandAll()
-        preview.setPlainText("")
+        preview.set_content("")
+        open_file_btn.setEnabled(False)
 
     def _open_folder() -> None:
         target = export_dir_for(workspace, uid)
         target.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.resolve())))
+
+    def _open_file(index: QModelIndex | None = None) -> None:
+        idx = index if index is not None else tree.currentIndex()
+        open_local_file(index_file_path(idx))
 
     def _clear_data() -> None:
         name = str(universe.get("name") or uid)
@@ -101,17 +109,24 @@ def data_view(
         if on_change is not None:
             on_change()
 
+    open_file_btn.clicked.connect(lambda: _open_file())
     open_btn.clicked.connect(_open_folder)
     clear_btn.clicked.connect(_clear_data)
+    tree.doubleClicked.connect(_open_file)
     _reload()
     selection_model = tree.selectionModel()
     if selection_model is not None:
-        def _on_selection_changed(
-            _selected: QItemSelection, _deselected: QItemSelection
-        ) -> None:
-            _show_preview(tree, preview)
+        def _on_sel(_s: QItemSelection, _d: QItemSelection) -> None:
+            path = index_file_path(tree.currentIndex())
+            open_file_btn.setEnabled(path is not None)
+            if path is None:
+                preview.set_content("")
+            else:
+                preview.set_content(
+                    readable_preview(path), suffix=path.suffix, auto_markdown=True
+                )
 
-        selection_model.selectionChanged.connect(_on_selection_changed)
+        selection_model.selectionChanged.connect(_on_sel)
     return widget
 
 
@@ -126,14 +141,3 @@ def _populate(model: QStandardItemModel, roots: list[Path]) -> None:
     for path in roots:
         if path.exists():
             add_dir(root_item, path)
-
-
-def _show_preview(tree: QTreeView, preview: QPlainTextEdit) -> None:
-    index = tree.currentIndex()
-    if not index.isValid():
-        return
-    path = Path(str(index.data(int(Qt.ItemDataRole.UserRole)) or ""))
-    if bool(index.data(int(Qt.ItemDataRole.UserRole) + 1)) or not path.is_file():
-        preview.setPlainText("")
-        return
-    preview.setPlainText(readable_preview(path))

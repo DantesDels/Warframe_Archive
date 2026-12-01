@@ -1,4 +1,4 @@
-"""Modal document reader hydrating offloaded blob content with URL/file actions."""
+"""Modal document reader hydrating blob content with Markdown preview & actions."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from ..formatting import coerce_score
 from ..style import apply_theme
+from ..views.data.markdown_preview import MarkdownPreviewPane
 from .responsive import fit_to_screen
 
 
@@ -50,7 +50,7 @@ def resolve_document_body(
 
 
 class DocumentViewerDialog(QDialog):
-    """Readable modal viewer for one scraped document with search and quick actions."""
+    """Readable modal viewer for one scraped document with Markdown toggle."""
 
     def __init__(
         self,
@@ -104,15 +104,16 @@ class DocumentViewerDialog(QDialog):
         )
         layout.addWidget(self.find_input)
 
-        self.viewer = QPlainTextEdit(objectName="DataPreview", readOnly=True)
-        self.viewer.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
-        self.viewer.setPlainText(self.body_text or "(Document vide)")
-        layout.addWidget(self.viewer, 1)
+        self.preview_pane = MarkdownPreviewPane(
+            placeholder="(Document vide)", toggle_name="DocViewerMarkdownToggle"
+        )
+        self.viewer = self.preview_pane.raw_view
+        self.preview_pane.set_content(self.body_text or "(Document vide)")
+        layout.addWidget(self.preview_pane, 1)
 
         btns = QHBoxLayout()
-        is_http, has_blob = self.url.startswith(("http://", "https://")), bool(
-            self.blob_path
-        )
+        is_http = self.url.startswith(("http://", "https://"))
+        has_blob = bool(self.blob_path)
         specs = (
             ("Ouvrir l'URL", "DocViewerOpenUrlBtn", is_http, self._open_url),
             ("Ouvrir le fichier", "DocViewerOpenFileBtn", has_blob, self._open_file),
@@ -130,12 +131,7 @@ class DocumentViewerDialog(QDialog):
         fit_to_screen(self, ideal_width=920, ideal_height=680)
 
     def _find_text(self, query: str) -> None:
-        needle = query.strip()
-        if needle and not self.viewer.find(needle):
-            cur = self.viewer.textCursor()
-            cur.movePosition(cur.MoveOperation.Start)
-            self.viewer.setTextCursor(cur)
-            self.viewer.find(needle)
+        self.preview_pane.find_text(query)
 
     def _open_url(self) -> None:
         QDesktopServices.openUrl(QUrl(self.url))

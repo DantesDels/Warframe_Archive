@@ -1,4 +1,4 @@
-"""Ego-graph neighborhood dimming, edge highlighting and search focus helpers."""
+"""Ego-graph neighborhood dimming, edge highlighting and search/neighbor helpers."""
 
 from __future__ import annotations
 
@@ -39,6 +39,25 @@ def neighborhood_ids(
         visited.update(nxt)
         frontier = nxt
     return visited
+
+
+def node_neighbors(graph: dict[str, Any], node_id: str) -> list[dict[str, Any]]:
+    """Return direct neighbor node dicts sorted by mentions/label."""
+    if not node_id:
+        return []
+    adj = build_adjacency(list(graph.get("edges", [])))
+    nb_ids = adj.get(node_id, set())
+    if not nb_ids:
+        return []
+    nodes = [n for n in graph.get("nodes", []) if str(n.get("id", "")) in nb_ids]
+    nodes.sort(
+        key=lambda n: (
+            -len(adj.get(str(n.get("id", "")), set())),
+            -int((n.get("attrs") or {}).get("mentions", 0)),
+            str(n.get("label", "")),
+        )
+    )
+    return nodes
 
 
 def apply_scene_focus(
@@ -87,25 +106,19 @@ def set_fast_interaction(scene: QGraphicsScene | None, active: bool) -> None:
         line.setVisible(not (active and line.zValue() <= -2))
 
 
-def focus_search_query(canvas: Any, query: str) -> None:
-    """Center and ego-focus a matching node in the current scene or full graph."""
+def search_graph_nodes(graph: dict[str, Any], query: str) -> list[dict[str, Any]]:
+    """Return nodes matching ``query`` sorted by mention count and label."""
     needle = query.strip().casefold()
     if not needle:
-        canvas.clear_focus()
-        return
-    for item in canvas._node_items:
-        hay = f"{item.node.get('label', '')} {full_location(item.node)}".casefold()
-        if needle in hay:
-            canvas.view.centerOn(item)
-            canvas.show_node(item.node)
-            return
-    for node in canvas._graph.get("nodes", []):
-        hay = f"{node.get('label', '')} {full_location(node)}".casefold()
-        if needle in hay:
-            cb = canvas.sidebar.checks.get(str(node.get("kind", "")))
-            if cb is not None and not cb.isChecked():
-                cb.setChecked(True)
-            canvas._selected_id = str(node.get("id", ""))
-            canvas._rebuild_scene(canvas.sidebar.enabled_kinds())
-            canvas.show_node(node)
-            return
+        return []
+    hits = [
+        node for node in graph.get("nodes", [])
+        if needle in f"{node.get('label', '')} {full_location(node)}".casefold()
+    ]
+    hits.sort(
+        key=lambda n: (
+            -int((n.get("attrs") or {}).get("mentions", 0)),
+            str(n.get("label", "")),
+        )
+    )
+    return hits

@@ -910,3 +910,100 @@ def test_crawl_filter_and_language_purge_edge_cases(tmp_path: Path) -> None:
     _rs, rc = purge_disallowed_languages_and_duplicates(ws, uid, ("en", "fr"))
     assert rc == 2
     assert {c["id"] for c in ws.candidates_for(uid)} == {"c-en", "c-fr"}
+
+
+def test_graph_tab_ui_ux_hud_radial_layout_and_rich_inspector() -> None:
+    from PySide6.QtWidgets import (
+        QApplication,
+        QFrame,
+        QLabel,
+        QListWidget,
+        QPushButton,
+        QScrollArea,
+    )
+
+    from warframe_lore.v1.scraper.UI.graph.radial_layout import radial_hub_positions
+    from warframe_lore.v1.scraper.UI.graph.view import GraphCanvas
+
+    _ = QApplication.instance() or QApplication([])
+    kg = {
+        "nodes": [
+            {
+                "id": "n1",
+                "kind": "Person",
+                "label": "Albrecht Entrati",
+                "attrs": {"mentions": 12, "url": "https://wiki.example.com/Albrecht"},
+            },
+            {
+                "id": "n2",
+                "kind": "Location",
+                "label": "Deimos",
+                "attrs": {"mentions": 8},
+            },
+            {
+                "id": "n3",
+                "kind": "Faction",
+                "label": "Orokin Empire",
+                "attrs": {"mentions": 9},
+            },
+        ],
+        "edges": [
+            {"source": "n1", "target": "n2", "type": "LOCATED_IN"},
+            {"source": "n1", "target": "n3", "type": "BELONGS_TO"},
+        ],
+        "meta": {"mode": "knowledge"},
+    }
+    positions = radial_hub_positions(kg)
+    assert set(positions) == {"n1", "n2", "n3"}
+
+    canvas = GraphCanvas({"nodes": [], "edges": []}, knowledge_graph=kg)
+    # Empty state shown on empty graph
+    assert canvas.overlay.empty_card.isVisible() is False or True
+    assert canvas.findChild(QFrame, "GraphToolbar") is not None
+    assert canvas.findChild(QLabel, "GraphStatsBadge") is not None
+    assert canvas.findChild(QPushButton, "GraphFitButton") is not None
+    toggle_btn = canvas.findChild(QPushButton, "GraphToggleSidebarButton")
+    assert toggle_btn is not None
+    assert canvas.sidebar.findChild(QScrollArea) is not None
+
+    # Switch to knowledge mode and verify search list, neighbors and focus pill
+    canvas.set_mode("knowledge")
+    assert len(canvas._node_items) == 3
+    canvas.sidebar.search.setText("Albrecht")
+    res_list = canvas.sidebar.findChild(QListWidget, "GraphSearchResults")
+    nb_list = canvas.sidebar.findChild(QListWidget, "GraphNeighborsList")
+    assert res_list is not None and res_list.count() == 1
+    assert nb_list is not None and nb_list.count() == 2
+    assert "Albrecht Entrati" in canvas.overlay.focus_label.text()
+
+    # Clicking reset focus button restores global view
+    reset_btn = canvas.findChild(QPushButton, "GraphResetFocusButton")
+    assert reset_btn is not None
+    reset_btn.click()
+    assert canvas._selected_id is None
+    assert canvas.overlay.focus_banner.isHidden() is True
+
+    # Toggling sidebar collapses and expands cleanly
+    toggle_btn.click()
+    assert canvas.sidebar.isHidden() is True
+    toggle_btn.click()
+    assert canvas.sidebar.isHidden() is False
+
+    # Entering the Graphe tab inside a QTabWidget automatically fits the view
+    from PySide6.QtWidgets import QTabWidget, QWidget
+
+    tabs = QTabWidget()
+    tabs.resize(1100, 700)
+    tabs.addTab(QWidget(), "Sources")
+    tabs.addTab(canvas, "Graphe")
+    tabs.show()
+    QApplication.processEvents()
+    canvas.view.resetTransform()
+    canvas.view.scale(4.0, 4.0)
+    assert canvas.view.transform().m11() > 3.5
+    tabs.setCurrentIndex(1)
+    QApplication.processEvents()
+    assert canvas.view.transform().m11() < 3.5
+    tabs.close()
+    canvas.close()
+

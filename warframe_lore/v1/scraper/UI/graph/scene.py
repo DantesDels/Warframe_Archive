@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsScene
 from .ego import DEFAULT_EDGE_ALPHA, build_adjacency, neighborhood_ids
 from .items import GraphNodeItem
 from .layout import layout_positions
+from .radial_layout import radial_hub_positions
 
 EDGE_COLORS = {
     "HAS_SOURCE": "#22c55e",
@@ -39,6 +40,7 @@ NODE_RADII = {
 }
 _DEFAULT_MAX_NODES = 200
 _HUB_COUNT = 18
+_SEMANTIC_KINDS = frozenset({"Person", "Location", "Faction", "Concept", "Timeline"})
 
 
 def filter_graph(
@@ -72,6 +74,7 @@ def filter_graph(
         ]
         if len(pool) >= min(5, len(nodes)):
             nodes = pool
+
     def _rank(n: dict[str, Any]) -> tuple[int, int, int]:
         nid = str(n.get("id", ""))
         prio = 0 if nid == focus_id else (1 if nid in ego else 2)
@@ -96,10 +99,13 @@ def filter_graph(
 def build_scene(
     graph: dict[str, Any],
 ) -> tuple[QGraphicsScene, list[GraphNodeItem]]:
-    """Create a dark Graphify-styled scene with discreet edges and LOD nodes."""
+    """Create a dark Graphify-styled scene using radial layout for knowledge graphs."""
     scene = QGraphicsScene()
-    scene.setBackgroundBrush(QBrush(QColor("#0f172a")))
-    positions = layout_positions(graph)
+    scene.setBackgroundBrush(QBrush(QColor("#0b1120")))
+    is_semantic = str((graph.get("meta") or {}).get("mode", "")) == "knowledge" or any(
+        str(n.get("kind", "")) in _SEMANTIC_KINDS for n in graph.get("nodes", [])
+    )
+    positions = radial_hub_positions(graph) if is_semantic else layout_positions(graph)
     edges = list(graph.get("edges", []))
     edge_records: list[tuple[QGraphicsLineItem, str, str, str]] = []
     for edge in edges:
@@ -128,5 +134,5 @@ def build_scene(
             node_items.append(item)
     rect = scene.itemsBoundingRect()
     fallback = QRectF(-200, -140, 400, 280)
-    scene.setSceneRect(fallback if rect.isEmpty() else rect.adjusted(-64, -64, 64, 64))
+    scene.setSceneRect(fallback if rect.isEmpty() else rect.adjusted(-72, -72, 72, 72))
     return scene, node_items

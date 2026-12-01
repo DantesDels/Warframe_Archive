@@ -1,93 +1,92 @@
-"""Settings dialog for default execution parameters."""
+"""Responsive scrollable settings dialog for default execution parameters."""
 
 from __future__ import annotations
 
-import tkinter as tk
-from tkinter import messagebox, ttk
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QMessageBox,
+    QWidget,
+)
 
-from ...settings.models import OUTPUT_FORMATS, Settings
+from ...settings.models import Settings
 from ...settings.store import SettingsStore
+from .responsive import fit_to_screen, scrollable_dialog_body
+from .settings_sections import (
+    build_crawl_section,
+    build_discovery_section,
+    build_output_section,
+)
 
 
-class OptionsFrame(ttk.Frame):
-    """Reusable threshold / formats / RAG controls."""
+class SettingsDialog(QDialog):
+    """Modal editor persisted through SettingsStore (scrollable, fits any screen)."""
 
-    def __init__(self, parent: tk.Misc, settings: Settings) -> None:
+    def __init__(self, parent: QWidget | None, store: SettingsStore) -> None:
         super().__init__(parent)
-        self._relevance = tk.IntVar(value=settings.min_relevance)
-        self._rag = tk.BooleanVar(value=settings.rag_coupling)
-        self._formats = {
-            name: tk.BooleanVar(value=name in settings.output_formats)
-            for name in OUTPUT_FORMATS
-        }
-        ttk.Label(self, text="Score de pertinence minimal (%)").pack(anchor="w")
-        ttk.Spinbox(
-            self, from_=0, to=100, textvariable=self._relevance, width=8,
-        ).pack(anchor="w", pady=(2, 10))
-        ttk.Label(self, text="Formats de sortie").pack(anchor="w")
-        choices = ttk.Frame(self)
-        choices.pack(fill="x", pady=(2, 10))
-        for name, variable in self._formats.items():
-            ttk.Checkbutton(
-                choices, text=name.upper(), variable=variable,
-            ).pack(side="left", padx=(0, 8))
-        ttk.Checkbutton(
-            self,
-            text="Couplage RAG (découpage en chunks / préparation RAG)",
-            variable=self._rag,
-        ).pack(anchor="w", pady=(0, 10))
-        ttk.Label(self, text="Règles de sécurité d'import").pack(anchor="w")
-        ttk.Label(
-            self,
-            text=(
-                "Blocage systématique : scripts/contenus actifs, macros, "
-                "archives, images non analysées (QR) et formats à risque."
-            ),
-            foreground="#68738a",
-            wraplength=420,
-            justify="left",
-        ).pack(anchor="w", pady=(2, 0))
-
-    def settings(self) -> Settings:
-        """Build a validated ``Settings`` from the current controls."""
-        formats = tuple(
-            name for name, variable in self._formats.items() if variable.get()
-        )
-        return Settings(self._relevance.get(), formats, self._rag.get())
-
-
-class SettingsDialog(tk.Toplevel):
-    """Modal editor persisted through ``SettingsStore``."""
-
-    def __init__(self, parent: tk.Misc, store: SettingsStore) -> None:
-        super().__init__(parent)
-        self.title("Paramètres")
-        self.resizable(False, False)
         self.store = store
-        self.result: Settings | None = None
-        self.options = OptionsFrame(self, store.load())
-        self.options.pack(fill="x", padx=16, pady=(16, 6))
-        buttons = ttk.Frame(self)
-        buttons.pack(fill="x", padx=16, pady=(10, 16))
-        ttk.Button(buttons, text="Annuler", command=self.destroy).pack(side="right")
-        ttk.Button(
-            buttons, text="Enregistrer", command=self._save,
-        ).pack(side="right", padx=6)
-        self.grab_set()
+        self.selected_settings: Settings | None = None
+        self.setWindowTitle("Paramètres globaux")
+        self.setModal(True)
+        settings = store.load()
+        outer, body = scrollable_dialog_body(self)
+        build_crawl_section(self, body, settings)
+        build_discovery_section(self, body, settings)
+        build_output_section(self, body, settings)
+        note = QLabel(
+            "Règles de sécurité à l'import : blocage scripts, vecteurs d'élévation, "
+            "macros, contenus actifs locaux, archives et images/QR à risque."
+        )
+        note.setWordWrap(True)
+        body.addWidget(note)
+        buttons = QDialogButtonBox()
+        role = QDialogButtonBox.ButtonRole
+        buttons.addButton("Enregistrer", role.AcceptRole).clicked.connect(self._save)
+        buttons.addButton("Annuler", role.RejectRole).clicked.connect(self.reject)
+        outer.addWidget(buttons)
+        fit_to_screen(self, ideal_width=600, ideal_height=680)
+
+    def build_settings(self) -> Settings:
+        formats = tuple(n for n, cb in self.formats.items() if bool(cb.isChecked()))
+        base = self.store.load()
+        seeds = tuple(
+            s.strip() for s in self.discovery_seeds.text().split(",") if s.strip()
+        )
+        return Settings(
+            min_relevance=self.relevance.value(),
+            output_formats=formats,
+            rag_coupling=self.rag.isChecked(),
+            max_pages_per_source=self.max_pages.value(),
+            max_depth=self.max_depth.value(),
+            same_host_only=self.same_host.isChecked(),
+            use_cache=self.use_cache.isChecked(),
+            incremental=self.incremental.isChecked(),
+            expand_manifests=self.expand_manifests.isChecked(),
+            max_manifest_urls=self.max_manifest.value(),
+            discovery_sitemaps=self.discovery_sitemaps.isChecked(),
+            discovery_feeds=self.discovery_feeds.isChecked(),
+            discovery_web_search=self.discovery_web.isChecked(),
+            discovery_web_search_url=self.web_search_url.text().strip(),
+            discovery_git=self.discovery_git.isChecked(),
+            discovery_wiki=self.discovery_wiki.isChecked(),
+            discovery_seeds=seeds,
+            discovery_max_candidates=self.discovery_max.value(),
+            review_child_pages=self.review_children.isChecked(),
+            use_playwright=self.use_playwright.isChecked(),
+            max_concurrency=self.max_conc.value(),
+            per_host_concurrency=self.host_conc.value(),
+            per_host_delay=base.per_host_delay,
+            max_retries=self.retries.value(),
+            **self.advanced.values(),
+        )
 
     def _save(self) -> None:
         try:
-            settings = self.options.settings()
+            settings = self.build_settings()
         except ValueError as error:
-            messagebox.showerror("Paramètres", str(error), parent=self)
+            QMessageBox.critical(self, "Paramètres", str(error))
             return
         self.store.save(settings)
-        self.result = settings
-        self.destroy()
-
-
-def open_settings(parent: tk.Misc, store: SettingsStore) -> Settings | None:
-    """Show the dialog and return the saved settings, if any."""
-    dialog = SettingsDialog(parent, store)
-    parent.wait_window(dialog)
-    return dialog.result
+        self.selected_settings = settings
+        self.accept()

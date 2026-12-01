@@ -4,50 +4,77 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import UTC, datetime
+from typing import Any
 
 from ..slugs import slugify
-from .mock_data import MOCK_DATA
+
+
+def empty_data() -> dict[str, Any]:
+    """Return an empty, functional workspace dataset."""
+    return {
+        "universes": [],
+        "sources": [],
+        "documents": [],
+        "document_versions": [],
+        "runs": [],
+        "candidates": [],
+        "capabilities": {},
+    }
 
 
 class UniverseWorkspace:
-    """In-memory, mutable view of the mock dataset."""
+    """Mutable workspace state, optionally persisted to disk."""
 
-    def __init__(self, data: dict | None = None) -> None:
-        self.data = deepcopy(data if data is not None else MOCK_DATA)
+    def __init__(self, data: dict[str, Any] | None = None) -> None:
+        self.data: dict[str, Any] = deepcopy(data) if data is not None else empty_data()
+        for key, default in empty_data().items():
+            if not isinstance(self.data.get(key), type(default)):
+                self.data[key] = deepcopy(default)
 
-    def universes(self) -> list[dict]:
-        return self.data["universes"]
+    def save(self) -> None:
+        """Persist state when a backing store is configured."""
 
-    def get(self, universe_id: str) -> dict | None:
-        return next(
-            (item for item in self.universes() if item["id"] == universe_id),
-            None,
-        )
+    def universes(self) -> list[dict[str, Any]]:
+        return self.data.setdefault("universes", [])
+
+    def get(self, universe_id: str) -> dict[str, Any] | None:
+        return next((i for i in self.universes() if i.get("id") == universe_id), None)
+
+    def capabilities_for(self, universe_id: str) -> dict[str, Any]:
+        from ..capabilities import default_capabilities
+        caps = self.data.setdefault("capabilities", {})
+        value = caps.get(universe_id)
+        if not isinstance(value, dict):
+            value = default_capabilities()
+            caps[universe_id] = value
+        return value
+
+    def set_capabilities(self, universe_id: str, caps: dict[str, Any]) -> None:
+        self.data.setdefault("capabilities", {})[universe_id] = caps
+        self.save()
 
     def names(self, *, exclude: str = "") -> set[str]:
         return {
-            item["name"].casefold()
-            for item in self.universes()
-            if item["id"] != exclude
+            str(i.get("name", "")).casefold()
+            for i in self.universes()
+            if i.get("id") != exclude
         }
 
-    def create(self, name: str, description: str = "") -> dict:
+    def create(self, name: str, description: str = "") -> dict[str, Any]:
         clean_name = name.strip()
         if not clean_name:
             raise ValueError("universe name must not be empty")
         universe_id = self._unique_id(slugify(clean_name) or "univers")
         universe = {
-            "id": universe_id,
-            "name": clean_name,
-            "slug": universe_id,
-            "description": description.strip(),
-            "status": "actif",
+            "id": universe_id, "name": clean_name, "slug": universe_id,
+            "description": description.strip(), "status": "actif",
             "createdAt": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         self.universes().append(universe)
+        self.save()
         return universe
 
-    def rename(self, universe_id: str, name: str) -> dict:
+    def rename(self, universe_id: str, name: str) -> dict[str, Any]:
         universe = self.get(universe_id)
         if universe is None:
             raise KeyError(universe_id)
@@ -58,16 +85,19 @@ class UniverseWorkspace:
             raise ValueError(f"universe name already in use: {clean_name}")
         universe["name"] = clean_name
         universe["slug"] = slugify(clean_name) or universe_id
+        self.save()
         return universe
 
-    def sources_for(self, universe_id: str) -> list[dict]:
-        return [s for s in self.data["sources"] if s["universeId"] == universe_id]
+    def sources_for(self, universe_id: str) -> list[dict[str, Any]]:
+        return [s for s in self.data["sources"] if s.get("universeId") == universe_id]
 
-    def documents_for(self, universe_id: str) -> list[dict]:
-        return [d for d in self.data["documents"] if d["universeId"] == universe_id]
+    def documents_for(self, universe_id: str) -> list[dict[str, Any]]:
+        return [d for d in self.data["documents"] if d.get("universeId") == universe_id]
 
-    def runs_for(self, universe_id: str) -> list[dict]:
-        return [r for r in self.data["runs"] if universe_id in r["universeIds"]]
+    def runs_for(self, universe_id: str) -> list[dict[str, Any]]:
+        return [
+            r for r in self.data["runs"] if universe_id in (r.get("universeIds") or [])
+        ]
 
     def _unique_id(self, base: str) -> str:
         existing = {item["id"] for item in self.universes()}

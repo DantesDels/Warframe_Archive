@@ -1,24 +1,23 @@
-"""Standalone entry point for the packaged native v1 UI."""
+"""Standalone entry point for the packaged PySide6 v1 UI."""
 
 from __future__ import annotations
 
-import tkinter as tk
+import sys
+
+from PySide6.QtWidgets import QApplication
 
 from warframe_lore.v1.scraper.UI.app import AtelierApp
-
-WINDOW_TITLE = "Atelier v1 — Univers"
-WINDOW_SIZE = "1100x680"
-MINIMUM_SIZE = (820, 520)
+from warframe_lore.v1.scraper.UI.style import apply_theme
 
 
 def main() -> None:
     """Open the Atelier v1 desktop window."""
-    root = tk.Tk()
-    root.title(WINDOW_TITLE)
-    root.geometry(WINDOW_SIZE)
-    root.minsize(*MINIMUM_SIZE)
-    AtelierApp(root)
-    root.mainloop()
+    app_obj = QApplication.instance()
+    app = app_obj if isinstance(app_obj, QApplication) else QApplication(sys.argv)
+    apply_theme()
+    window = AtelierApp()
+    window.show()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

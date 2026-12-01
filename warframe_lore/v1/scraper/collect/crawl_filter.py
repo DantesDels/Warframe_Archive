@@ -46,21 +46,19 @@ NOISE_PATH_SEGMENTS = (
     "/collections/", "/pages/sizing", "/pages/shipping", "/pages/policies",
     "/pages/contact", "/.well-known/", "/change_language/", "/theming_assets/",
     "/related/click", "/requests/new", "/subscription.html", "/attachment.php",
-    "/twitch/link_action", "/user", "/zendesk", "/supporter-packs",
-    "/prime-access", "/prime-resurgence", "/heirloom", "/steamworkshop",
-    "/crossprogression", "/mobile", "/android", "/ios", "$", "action=edit",
-    ".oembed", ".atom", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+    "/twitch/link_action", "/user/", "/users/", "/zendesk", "/supporter-packs",
+    "/steamworkshop", "/crossprogression", "/mobile", "/android", "/ios", "$",
+    "action=edit", ".oembed", ".atom", ".png", ".jpg", ".jpeg", ".gif", ".webp",
 )
-_FEED_LINK_RE = re.compile(
-    r'<link[^>]+rel=["\']alternate["\'][^>]+href=["\']([^"\']+)["\']',
-    re.IGNORECASE,
-)
+_LINK_TAG_RE = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
+_REL_ALT_RE = re.compile(r"""rel\s*=\s*["'][^"']*alternate[^"']*["']""", re.IGNORECASE)
+_HREF_ATTR_RE = re.compile(r"""href\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 
 
 def infer_path_prefix(seed_url: str, configured: str = "") -> str:
     """Return an explicit prefix or infer a 2-letter locale prefix like /en."""
     if configured.strip():
-        return "/" + configured.strip().strip("/")
+        return "/" + configured.strip().strip("/").lower()
     path = urlparse(seed_url).path.strip("/")
     first = path.split("/", 1)[0].lower() if path else ""
     return f"/{first}" if first in _LOCALE_SEGMENTS and "/" not in path else ""
@@ -82,24 +80,31 @@ def keep_crawl_url(
     if not is_url_language_allowed(url, langs):
         return False
     path = parsed.path.lower().rstrip("/") or "/"
-    seed_path = (
-        urlparse(seed_url).path.lower().rstrip("/") or "/"
-        if seed_url and seed_url != url else ""
-    )
-    if prefix and not (path == prefix or path.startswith(f"{prefix}/")):
+    target = f"{path}?{parsed.query.lower()}" if parsed.query else path
+    seed_target = ""
+    if seed_url and seed_url != url:
+        sp = urlparse(seed_url)
+        base_p = sp.path.lower().rstrip("/") or "/"
+        seed_target = f"{base_p}?{sp.query.lower()}" if sp.query else base_p
+    pref = "/" + prefix.strip().strip("/").lower() if prefix.strip() else ""
+    if pref and not (path == pref or path.startswith(f"{pref}/")):
         return False
     excludes = NOISE_PATH_SEGMENTS + tuple(e.lower() for e in extra_excludes if e)
-    return not any(seg in path and seg not in seed_path for seg in excludes)
+    return not any(seg in target and seg not in seed_target for seg in excludes)
 
 
 def extract_alternate_feeds(html: str, base_url: str) -> list[str]:
     """Return RSS/Atom feed URLs advertised by <link rel='alternate'> tags."""
     out: list[str] = []
-    for match in _FEED_LINK_RE.finditer(html):
-        tag = match.group(0).lower()
-        if "rss" not in tag and "atom" not in tag and "xml" not in tag:
+    for match in _LINK_TAG_RE.finditer(html):
+        tag = match.group(0)
+        low = tag.lower()
+        if not _REL_ALT_RE.search(tag) or not any(
+            tok in low for tok in ("rss", "atom", "xml")
+        ):
             continue
-        href = urljoin(base_url, match.group(1).strip())
+        href_match = _HREF_ATTR_RE.search(tag)
+        href = urljoin(base_url, href_match.group(1).strip()) if href_match else ""
         if href.startswith(("http://", "https://")) and href not in out:
             out.append(href)
     return out
@@ -150,7 +155,7 @@ def allow_child_crawl(
     """Enforce generalist-domain topic guard, language filter and path rules."""
     raw_kw = limits.get("universe_keywords") or limits.get("topic_tags") or []
     u_kw = [str(k).strip() for k in raw_kw if str(k).strip()]
-    if is_generalist_domain(seed_url) and not (
+    if (is_generalist_domain(seed_url) or is_generalist_domain(url)) and not (
         u_kw and matches_universe_topic(url, title, u_kw)
     ):
         return False

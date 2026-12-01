@@ -1,4 +1,4 @@
-"""Pure helpers for language and off-topic purge decisions."""
+"""Pure helpers for generic language and off-topic purge decisions."""
 
 from __future__ import annotations
 
@@ -17,9 +17,16 @@ from .language import (
     is_url_language_allowed,
 )
 
+_NOISY_SUBDOMAINS = ("store.", "support.", "www-static.", "forums.")
+
 
 def _batch(workspace: Any) -> Any:
     return workspace.batch_save() if hasattr(workspace, "batch_save") else nullcontext()
+
+
+def _root_domain(host: str) -> str:
+    parts = [p for p in host.split(".") if p]
+    return ".".join(parts[-2:]) if len(parts) >= 2 else host
 
 
 def _universe_keywords(workspace: Any, universe_id: str) -> list[str]:
@@ -45,12 +52,11 @@ def _approved_hosts(
             ) in {"manifest_review", "keywords"}:
                 continue
             loc = str(item.get("location", "")).strip()
-            h = (urlparse(loc).hostname or "").lower().removeprefix("www.")
-            if h and not h.endswith("example.org") and is_url_language_allowed(
-                loc, langs
-            ):
-                extra = (h, "warframe.com") if h.endswith(".warframe.com") else (h,)
-                hosts.update(extra)
+            host = (urlparse(loc).hostname or "").lower().removeprefix("www.")
+            if host and is_url_language_allowed(loc, langs):
+                hosts.add(host)
+                if not is_generalist_domain(host):
+                    hosts.add(_root_domain(host))
     return hosts
 
 
@@ -66,35 +72,30 @@ def _filter_items(
             0 if detect_url_locale(str(i.get("location", ""))) in langs else 1,
         ),
     )
-    kept, seen_canon = [], set()
+    kept: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    primary_lang = langs[0] if langs else "en"
     for item in target:
         loc = str(item.get("location", "")).strip()
-        h = (urlparse(loc).hostname or "").lower().removeprefix("www.")
-        if (
-            not loc
-            or loc == "documents/warframe.pdf"
-            or h.endswith("example.org")
-            or not is_url_language_allowed(loc, langs)
-        ):
+        host = (urlparse(loc).hostname or "").lower().removeprefix("www.")
+        if not loc or not is_url_language_allowed(loc, langs):
             continue
         if is_generalist_domain(loc) and not matches_universe_topic(
             loc, str(item.get("title", "")), keywords
         ):
             continue
         if str(item.get("discoveredBy")) == "manifest_review":
-            wf_ok = "warframe.com" in hosts and h.endswith("warframe.com")
-            bad_sub = h.startswith(("store.", "support.", "www-static.", "forums."))
-            bad_exp = (
-                h == "origin.warframe.com" and "/publicexport/export" in loc.lower()
-            )
+            same_root = not is_generalist_domain(host) and _root_domain(host) in hosts
+            bad_sub = host.startswith(_NOISY_SUBDOMAINS)
             if (
                 bad_sub
-                or bad_exp
-                or (hosts and h and h not in hosts and not wf_ok)
+                or (hosts and host and host not in hosts and not same_root)
                 or not keep_crawl_url(loc, "", allowed_languages=langs)
             ):
                 continue
-        if (canon := canonical_locale_url_key(loc)) not in seen_canon:
-            seen_canon.add(canon)
+        loc_lang = detect_url_locale(loc) or primary_lang
+        dedupe_key = (canonical_locale_url_key(loc), loc_lang)
+        if dedupe_key not in seen_keys:
+            seen_keys.add(dedupe_key)
             kept.append(item)
     return other + kept, len(target) - len(kept)

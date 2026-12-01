@@ -791,3 +791,122 @@ def test_semantic_noise_filter_and_graph_top_n_lod_ego_mode() -> None:
     assert "Concept: !isSemantic" in HTML_TEMPLATE
     assert "shouldDrawLabel" in HTML_TEMPLATE
     assert "stopPhysics()" in HTML_TEMPLATE
+
+
+def test_crawl_filter_and_language_purge_edge_cases(tmp_path: Path) -> None:
+    from warframe_lore.v1.scraper.collect.crawl_filter import (
+        allow_child_crawl,
+        extract_alternate_feeds,
+        keep_crawl_url,
+    )
+    from warframe_lore.v1.scraper.collect.language_purge import (
+        purge_disallowed_languages_and_duplicates,
+    )
+    from warframe_lore.v1.scraper.UI.workspace import WorkshopWorkspace
+
+    # 1. Query noise like action=edit is rejected; prefix matching is case-insensitive
+    assert (
+        keep_crawl_url(
+            "https://wiki.example.com/w/Lore?action=edit",
+            "https://wiki.example.com/w/Lore",
+            allowed_languages=("en",),
+        )
+        is False
+    )
+    assert (
+        keep_crawl_url(
+            "https://site.example.com/en/articles/story",
+            "https://site.example.com/en",
+            prefix="EN",
+            allowed_languages=("en",),
+        )
+        is True
+    )
+    assert (
+        keep_crawl_url(
+            "https://site.example.com/blog/post",
+            "https://site.example.com/en",
+            prefix="/EN/",
+            allowed_languages=("en",),
+        )
+        is False
+    )
+
+    # 2. extract_alternate_feeds handles href before rel="alternate"
+    html = (
+        '<link href="/rss.xml" rel="alternate" type="application/rss+xml">'
+        '<link rel="alternate" type="application/atom+xml" href="/atom.xml">'
+    )
+    feeds = extract_alternate_feeds(html, "https://site.example.com/")
+    assert feeds == [
+        "https://site.example.com/rss.xml",
+        "https://site.example.com/atom.xml",
+    ]
+
+    # 3. allow_child_crawl blocks off-topic links into generalist domains even from
+    # a dedicated non-generalist seed
+    limits = {"universe_keywords": ["starlight"], "allowed_languages": ("en",)}
+    assert (
+        allow_child_crawl(
+            "https://en.wikipedia.org/wiki/Banana",
+            "https://starlight.game/lore",
+            limits,
+        )
+        is False
+    )
+    assert (
+        allow_child_crawl(
+            "https://en.wikipedia.org/wiki/Starlight_Chronicles",
+            "https://starlight.game/lore",
+            limits,
+        )
+        is True
+    )
+
+    # 4. Multi-language purge (EN + FR) preserves BOTH EN and FR siblings while
+    # removing disallowed DE and neutral duplicates of primary language
+    ws = WorkshopWorkspace(path=tmp_path / "ws_multi.json")
+    uni = ws.create("Starlight")
+    uid = str(uni["id"])
+    ws.add_manual_source(uid, "https://starlight.game/en")
+    ws.data["candidates"] = [
+        {
+            "id": "c-en",
+            "universeId": uid,
+            "kind": "website",
+            "location": "https://starlight.game/en/news/patch",
+            "title": "Patch EN",
+            "status": "proposed",
+            "discoveredBy": "manifest_review",
+        },
+        {
+            "id": "c-fr",
+            "universeId": uid,
+            "kind": "website",
+            "location": "https://starlight.game/fr/news/patch",
+            "title": "Patch FR",
+            "status": "proposed",
+            "discoveredBy": "manifest_review",
+        },
+        {
+            "id": "c-de",
+            "universeId": uid,
+            "kind": "website",
+            "location": "https://starlight.game/de/news/patch",
+            "title": "Patch DE",
+            "status": "proposed",
+            "discoveredBy": "manifest_review",
+        },
+        {
+            "id": "c-neutral",
+            "universeId": uid,
+            "kind": "website",
+            "location": "https://starlight.game/news/patch",
+            "title": "Patch Neutral",
+            "status": "proposed",
+            "discoveredBy": "manifest_review",
+        },
+    ]
+    _rs, rc = purge_disallowed_languages_and_duplicates(ws, uid, ("en", "fr"))
+    assert rc == 2
+    assert {c["id"] for c in ws.candidates_for(uid)} == {"c-en", "c-fr"}

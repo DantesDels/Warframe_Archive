@@ -25,18 +25,15 @@ class SimpleTable(QTableView):
         super().__init__()
         self._equal_columns, self._stretch_columns = equal_columns, stretch_columns
         self._elide_first = elide_first
-        self._left_columns = left_columns if left_columns is not None else {0}
         self._column_widths = column_widths or {}
         self._hidden_columns = hidden_columns or set()
         self._all_ids: list[str] = []
         self.total_row_count = 0
         self.model_data = QStandardItemModel(0, len(headers))
         self.model_data.setHorizontalHeaderLabels(headers)
+        ci = Qt.CaseSensitivity.CaseInsensitive
         self.proxy = QSortFilterProxyModel(
-            self,
-            filterCaseSensitivity=Qt.CaseSensitivity.CaseInsensitive,
-            sortCaseSensitivity=Qt.CaseSensitivity.CaseInsensitive,
-            filterKeyColumn=-1,
+            self, filterCaseSensitivity=ci, sortCaseSensitivity=ci, filterKeyColumn=-1
         )
         self.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         sel = QAbstractItemView.SelectionMode
@@ -48,12 +45,13 @@ class SimpleTable(QTableView):
         self.setWordWrap(False)
         self.verticalHeader().setVisible(False)
         self.verticalHeader().setDefaultSectionSize(32)
-        header = self.horizontalHeader()
-        header.setVisible(True)
-        header.setStretchLastSection(False)
-        header.setMinimumSectionSize(64)
-        header.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
-        header.sectionClicked.connect(self._ensure_sort_role)
+        h = self.horizontalHeader()
+        h.setVisible(True)
+        h.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+        h.setStretchLastSection(False)
+        h.setMinimumSectionSize(64)
+        h.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+        h.sectionClicked.connect(self._ensure_sort_role)
         self.setSortingEnabled(True)
         if elide_first:
             self.setItemDelegateForColumn(0, LocationDelegate(self))
@@ -61,7 +59,6 @@ class SimpleTable(QTableView):
         self.use_proxy(self.proxy)
 
     def use_proxy(self, proxy: QSortFilterProxyModel) -> None:
-        """Attach a proxy model while preserving sort role and header modes."""
         proxy.setSourceModel(self.model_data)
         self.proxy = proxy
         self.setModel(proxy)
@@ -71,36 +68,29 @@ class SimpleTable(QTableView):
         )
 
     def _ensure_sort_role(self, column: int) -> None:
-        """Populate numeric sort keys lazily for the clicked column."""
-        for row_idx in range(self.model_data.rowCount()):
-            item = self.model_data.item(row_idx, column)
-            if item is not None and item.data(SORT_ROLE) is None:
-                item.setData(sort_key(item.text()), SORT_ROLE)
+        for r in range(self.model_data.rowCount()):
+            if (it := self.model_data.item(r, column)) and it.data(SORT_ROLE) is None:
+                it.setData(sort_key(it.text()), SORT_ROLE)
         self.proxy.setSortRole(SORT_ROLE)
 
     def set_rows(self, rows: list[list[str]], ids: list[str] | None = None) -> None:
-        """Populate up to MAX_VISIBLE_ROWS with tooltips, sort keys and widths."""
         self.total_row_count = len(rows)
         self._all_ids = [str(v) for v in ids] if ids else []
-        capped_rows = rows[:MAX_VISIBLE_ROWS]
+        capped = rows[:MAX_VISIBLE_ROWS]
         self.proxy.setSourceModel(None)
         self.model_data.blockSignals(True)
         self.model_data.removeRows(0, self.model_data.rowCount())
         al = Qt.AlignmentFlag
-        left_cols = set(self._left_columns) | ({0} if self._elide_first else set())
-        full_style = len(capped_rows) <= 64
-        for index, row in enumerate(capped_rows):
-            items: list[QStandardItem] = []
-            for column, value in enumerate(row):
-                text = str(value)
-                item = QStandardItem(text)
-                if full_style or index == 0:
-                    item.setToolTip(text)
-                    h = al.AlignLeft if column in left_cols else al.AlignCenter
-                    item.setTextAlignment(al.AlignVCenter | h)
-                items.append(item)
-            if ids and index < len(ids) and items:
-                items[0].setData(ids[index], Qt.ItemDataRole.UserRole)
+        left, center = al.AlignVCenter | al.AlignLeft, al.AlignCenter
+        url_cols = {c for r in capped for c, v in enumerate(r) if "://" in str(v)}
+        for idx, row in enumerate(capped):
+            items = [QStandardItem(str(v)) for v in row]
+            for col, it in enumerate(items):
+                it.setTextAlignment(left if col in url_cols else center)
+                if len(capped) <= 64 or idx == 0:
+                    it.setToolTip(it.text())
+            if ids and idx < len(ids) and items:
+                items[0].setData(ids[idx], Qt.ItemDataRole.UserRole)
             self.model_data.appendRow(items)
         self.model_data.blockSignals(False)
         self.proxy.setSourceModel(self.model_data)
@@ -110,25 +100,21 @@ class SimpleTable(QTableView):
         )
 
     def set_filter(self, query: str) -> int:
-        """Filter across all columns and return the number of visible rows."""
         self.proxy.setFilterFixedString(query.strip())
         return self.proxy.rowCount()
 
     def selected_ids(self) -> list[str]:
-        """Return all identifiers carried by the currently selected rows."""
-        indexes = self.selectionModel().selectedRows() if self.selectionModel() else []
-        vis = self.proxy.rowCount()
-        full_sel = len(indexes) == vis == self.model_data.rowCount()
-        if indexes and len(self._all_ids) > MAX_VISIBLE_ROWS and full_sel:
+        idxs = self.selectionModel().selectedRows() if self.selectionModel() else []
+        if idxs and len(self._all_ids) > MAX_VISIBLE_ROWS and (
+            len(idxs) == self.proxy.rowCount() == self.model_data.rowCount()
+        ):
             return list(self._all_ids)
-        out: list[str] = []
-        for idx in indexes:
-            item = self.model_data.item(self.proxy.mapToSource(idx).row(), 0)
-            if item and item.data(Qt.ItemDataRole.UserRole) is not None:
-                out.append(str(item.data(Qt.ItemDataRole.UserRole)))
-        return out
+        return [
+            str(it.data(Qt.ItemDataRole.UserRole))
+            for idx in idxs
+            if (it := self.model_data.item(self.proxy.mapToSource(idx).row(), 0))
+            and it.data(Qt.ItemDataRole.UserRole) is not None
+        ]
 
     def selected_id(self) -> str | None:
-        """Return the identifier of the first selected row."""
-        ids = self.selected_ids()
-        return ids[0] if ids else None
+        return next(iter(self.selected_ids()), None)

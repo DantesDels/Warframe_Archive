@@ -43,6 +43,8 @@ class SourceTableModel(QAbstractTableModel):
         orientation: Qt.Orientation,
         role: int = int(Qt.ItemDataRole.DisplayRole),
     ) -> Any:
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            return Qt.AlignmentFlag.AlignCenter
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if orientation == Qt.Orientation.Horizontal and 0 <= section < len(COLUMNS):
@@ -56,6 +58,13 @@ class SourceTableModel(QAbstractTableModel):
     ) -> Any:
         if not index.isValid() or not (0 <= index.row() < len(self._sources)):
             return None
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            has_url = index.column() == 0 and any(
+                "://" in str(s.get("location", "")) for s in self._sources
+            )
+            if has_url:
+                return Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+            return Qt.AlignmentFlag.AlignCenter
         source = self._sources[index.row()]
         col = index.column()
         if role == Qt.ItemDataRole.UserRole:

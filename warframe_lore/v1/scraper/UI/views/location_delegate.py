@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
 
 class LocationDelegate(QStyledItemDelegate):
-    """Paint a left-aligned location with middle elision and full tooltip."""
+    """Paint a location with middle elision, left-aligned for URLs and centered else."""
 
     def paint(
         self,
@@ -16,7 +16,7 @@ class LocationDelegate(QStyledItemDelegate):
         option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
-        """Render the elided text inside the visible cell rectangle."""
+        """Render the elided text using URL left-alignment or center alignment."""
         if painter is None:
             return
         painter.save()
@@ -27,8 +27,16 @@ class LocationDelegate(QStyledItemDelegate):
         elided = option.fontMetrics.elidedText(
             text, Qt.TextElideMode.ElideMiddle, max(0, rect.width())
         )
-        painter.setPen(QColor("#1e293b"))
-        painter.drawText(
-            rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, elided
+        raw_align = index.data(Qt.ItemDataRole.TextAlignmentRole)
+        is_left = "://" in text or (
+            raw_align is not None
+            and bool(Qt.AlignmentFlag(raw_align) & Qt.AlignmentFlag.AlignLeft)
         )
+        align = (
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+            if is_left
+            else Qt.AlignmentFlag.AlignCenter
+        )
+        painter.setPen(QColor("#1e293b"))
+        painter.drawText(rect, align, elided)
         painter.restore()

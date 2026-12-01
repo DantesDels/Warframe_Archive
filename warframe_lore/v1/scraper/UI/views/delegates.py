@@ -1,4 +1,4 @@
-"""Item delegates for styled source table cells."""
+"""Item delegates for styled centered source table cells."""
 
 from __future__ import annotations
 
@@ -23,12 +23,10 @@ STATUS_COLORS = {
 
 
 class SourceDelegate(QStyledItemDelegate):
-    """Render location, status badges and relevance bars."""
+    """Render centered location, type, status badges and relevance bars."""
 
     def paint(
-        self,
-        painter: QPainter | None,
-        option: QStyleOptionViewItem,
+        self, painter: QPainter | None, option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
         if painter is None:
@@ -37,63 +35,63 @@ class SourceDelegate(QStyledItemDelegate):
             painter.fillRect(option.rect, QColor("#dbeafe"))
         col = index.column()
         raw = index.data(int(Qt.ItemDataRole.UserRole))
-        source: dict[str, Any] = (
-            cast(dict[str, Any], raw) if isinstance(raw, dict) else {}
-        )
+        src: dict[str, Any] = cast(dict[str, Any], raw) if isinstance(raw, dict) else {}
         if col == 0:
-            self._paint_location(painter, option, source)
-            return
-        if col == 1:
+            ra, af = index.data(Qt.ItemDataRole.TextAlignmentRole), Qt.AlignmentFlag
+            is_l = "://" in str(src.get("location", "")) or (
+                ra is not None and bool(af(ra) & af.AlignLeft)
+            )
+            self._paint_location(painter, option, src, left_aligned=is_l)
+        elif col == 1:
             painter.save()
             painter.setPen(QColor("#1e293b"))
-            painter.drawText(
-                option.rect,
-                Qt.AlignmentFlag.AlignCenter,
-                display_kind(str(source.get("kind", ""))),
-            )
+            kind = display_kind(str(src.get("kind", "")))
+            painter.drawText(option.rect, Qt.AlignmentFlag.AlignCenter, kind)
             painter.restore()
-            return
-        if col == 2:
-            self._paint_badge(painter, option, str(source.get("status", "")))
-            return
-        if col == 3:
-            self._paint_score(painter, option, coerce_score(source.get("score", 0)))
-            return
-        super().paint(painter, option, index)
+        elif col == 2:
+            self._paint_badge(painter, option, str(src.get("status", "")))
+        elif col == 3:
+            self._paint_score(painter, option, coerce_score(src.get("score", 0)))
+        else:
+            super().paint(painter, option, index)
 
     def _paint_location(
-        self, painter: QPainter, option: QStyleOptionViewItem, source: dict[str, Any]
+        self, painter: QPainter, option: QStyleOptionViewItem,
+        source: dict[str, Any], *, left_aligned: bool = False,
     ) -> None:
         painter.save()
-        status = str(source.get("status", ""))
-        dot_color = "#e06a5d" if status == "suspended" else "#22a06b"
-        painter.setBrush(QColor(dot_color))
-        painter.setPen(Qt.PenStyle.NoPen)
-        center_y = option.rect.center().y()
-        painter.drawEllipse(option.rect.left() + 6, center_y - 4, 8, 8)
-        painter.setPen(QColor("#1e293b"))
-        rect = option.rect.adjusted(24, 0, -4, 0)
+        r = option.rect
+        dot = "#e06a5d" if str(source.get("status", "")) == "suspended" else "#22a06b"
         elided = option.fontMetrics.elidedText(
-            str(source.get("location", "")),
-            Qt.TextElideMode.ElideMiddle,
-            max(0, rect.width()),
+            str(source.get("location", "")), Qt.TextElideMode.ElideMiddle,
+            max(0, r.width() - 28),
         )
-        painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter, elided)
+        tw = option.fontMetrics.horizontalAdvance(elided)
+        x0 = r.left() + (8 if left_aligned else max(6, (r.width() - (14 + tw)) // 2))
+        painter.setBrush(QColor(dot))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawEllipse(x0, r.center().y() - 4, 8, 8)
+        painter.setPen(QColor("#1e293b"))
+        text_rect = (
+            r.adjusted(22, 0, -6, 0) if left_aligned
+            else QRect(x0 + 14, r.top(), tw + 4, r.height())
+        )
+        al = Qt.AlignmentFlag
+        flags = (al.AlignVCenter | al.AlignLeft) if left_aligned else al.AlignCenter
+        painter.drawText(text_rect, flags, elided)
         painter.restore()
 
     def _paint_badge(
         self, painter: QPainter, option: QStyleOptionViewItem, status: str
     ) -> None:
         label = display_source_status(status)
-        color = STATUS_COLORS.get(status, "#64748b")
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = option.rect.adjusted(8, 8, -8, -8)
-        text_width = option.fontMetrics.horizontalAdvance(label)
-        badge_w = min(100, max(64, text_width + 20))
+        badge_w = min(100, max(64, option.fontMetrics.horizontalAdvance(label) + 20))
         rect.setWidth(badge_w)
         rect.moveLeft(option.rect.left() + (option.rect.width() - badge_w) // 2)
-        painter.setBrush(QColor(color))
+        painter.setBrush(QColor(STATUS_COLORS.get(status, "#64748b")))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawRoundedRect(rect, 8, 8)
         painter.setPen(QPen(Qt.GlobalColor.white))
@@ -103,27 +101,28 @@ class SourceDelegate(QStyledItemDelegate):
     def _paint_score(
         self, painter: QPainter, option: QStyleOptionViewItem, score: float
     ) -> None:
+        r = option.rect
         pct = int(round(max(0.0, min(1.0, score)) * 100))
+        bw, pw = min(76, max(24, r.width() - 56)), 38
+        x0 = r.left() + max(4, (r.width() - (bw + 6 + pw)) // 2)
         bar = QStyleOptionProgressBar()
-        bar.rect = option.rect.adjusted(8, 10, -48, -10)
-        bar.minimum, bar.maximum, bar.progress = 0, 100, pct
-        bar.textVisible = False
-        color = "#22a06b" if pct >= 80 else "#94a3b8"
+        bar.rect = QRect(x0, r.top() + 10, bw, max(6, r.height() - 20))
+        bar.minimum, bar.maximum, bar.progress, bar.textVisible = 0, 100, pct, False
         painter.save()
-        style = option.widget.style() if option.widget is not None else None
-        if style is not None:
-            style.drawControl(
+        if option.widget is not None and option.widget.style() is not None:
+            option.widget.style().drawControl(
                 QStyle.ControlElement.CE_ProgressBar, bar, painter, option.widget
             )
         painter.fillRect(bar.rect.adjusted(1, 1, -1, -1), QColor("#e2e8f0"))
         fill = QRect(bar.rect)
         fill.setWidth(max(0, int(bar.rect.width() * pct / 100) - 2))
-        fill = fill.adjusted(1, 1, 0, -1)
-        painter.fillRect(fill, QColor(color))
+        painter.fillRect(
+            fill.adjusted(1, 1, 0, -1), QColor("#22a06b" if pct >= 80 else "#94a3b8")
+        )
         painter.setPen(QColor("#334155"))
         painter.drawText(
-            option.rect.adjusted(0, 0, -6, 0),
-            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+            QRect(x0 + bw + 6, r.top(), pw, r.height()),
+            Qt.AlignmentFlag.AlignCenter,
             f"{pct} %",
         )
         painter.restore()

@@ -426,6 +426,9 @@ class CandidatesTableContractTests(unittest.TestCase):
         self.assertEqual(item.toolTip(), location)
         self.assertTrue(item.textAlignment() & Qt.AlignmentFlag.AlignLeft)
         self.assertEqual(table.model_data.item(0, 2).text(), "Site web")
+        self.assertEqual(
+            table.model_data.item(0, 2).textAlignment(), Qt.AlignmentFlag.AlignCenter
+        )
         self.assertEqual(table.model_data.item(0, 4).text(), "Proposé")
         self.assertTrue(table.isColumnHidden(5))
 

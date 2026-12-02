@@ -212,9 +212,18 @@ class ConfigContractTests(unittest.TestCase):
             dialog.deleteLater()
 
     def test_capabilities_dialog_saves_budget(self):
+        from warframe_lore.v1.scraper.UI.dialogs.responsive import available_screen_size
+        from warframe_lore.v1.scraper.UI.views.details import DetailPane
+
         if QApplication.instance() is None:
             QApplication([])
+        pane = DetailPane()
+        self.assertEqual(pane.caps_button.text(), "Capacités")
+        pane.deleteLater()
         dialog = CapabilitiesDialog(None, {})
+        avail_w, _ = available_screen_size()
+        self.assertEqual(dialog.width(), min(820, max(480, int(avail_w * 0.9))))
+        self.assertGreater(dialog.width(), 600)
         dialog._spinboxes["max_pages"].setValue(120)
         dialog._toggles["graph_rag"].setChecked(True)
         dialog._save()

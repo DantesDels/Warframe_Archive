@@ -327,79 +327,76 @@ def test_generic_min_items_filter_and_multilang_dict_lookup_with_missing_keys(
     }
 
 
-def test_warframe_kim_declarative_preset_loading_and_end_to_end_execution(
+def test_declarative_github_preset_loading_and_end_to_end_execution(
     tmp_path: Path,
 ) -> None:
-    # Load via both relative 'configs/warframe_kim.yaml' and full v1 path
-    preset = load_preset("configs/warframe_kim.yaml")
-    assert preset.discovery.repo == "Sainan/warframe-kim-dialogues"
+    preset = load_preset("configs/github_preset.example.yaml")
+    assert preset.discovery.repo == "example-org/universe-dialogues"
     assert preset.discovery.path == "data"
-    assert preset.discovery.ref == "senpai"
+    assert preset.discovery.ref == "main"
     assert preset.discovery.pattern == "*.dialogue.json"
     assert (
         preset.discovery.mirror_url_template
-        == "https://kim.browse.wf/data/{filename}"
+        == "https://cdn.example.org/data/{filename}"
     )
     assert preset.filter_rule.min_items == 5
     assert preset.dict_lookup is not None
     assert preset.dict_lookup.source_field == "Content"
     assert preset.dict_lookup.target_field == "resolved"
-    assert preset.dict_lookup.prefix == "/Lotus/Language/"
+    assert preset.dict_lookup.prefix == "/Locale/Dialogue/"
     assert preset.dict_lookup.dictionaries == {
-        "en": "https://browse.wf/warframe-public-export-plus/dict.en.json",
-        "fr": "https://browse.wf/warframe-public-export-plus/dict.fr.json",
+        "en": "https://cdn.example.org/locales/dict.en.json",
+        "fr": "https://cdn.example.org/locales/dict.fr.json",
     }
 
-    # Also verify ConnectorRegistry resolves github_directory sources
     reg = default_registry()
     ctx = ConnectorContext(client=None, limits={})
     conn = reg.resolve(
-        {"kind": "github_directory", "location": "configs/warframe_kim.yaml"},
+        {"kind": "github_directory", "location": "configs/github_preset.example.yaml"},
         ctx,
     )
     assert conn.name == "github_directory"
 
-    # End-to-end execution of the loaded preset with mocked HTTP responses
-    tag_1 = "/Lotus/Language/1999Dialogue/ArthurGreeting01"
-    tag_2 = "/Lotus/Language/1999Dialogue/ArthurReply02"
+    tag_1 = "/Locale/Dialogue/Chapter1/HeroGreeting01"
+    tag_2 = "/Locale/Dialogue/Chapter1/HeroReply02"
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if (
             url
-            == "https://api.github.com/repos/Sainan/warframe-kim-dialogues/contents/data?ref=senpai"
+            == "https://api.github.com/repos/example-org/universe-dialogues/contents/data?ref=main"
         ):
             return httpx.Response(
                 200,
                 json=[
                     {
-                        "name": "MinervaDialogue_rom.dialogue.json",
-                        "path": "data/MinervaDialogue_rom.dialogue.json",
+                        "name": "MinorDialogue_rom.dialogue.json",
+                        "path": "data/MinorDialogue_rom.dialogue.json",
                         "type": "file",
-                        "sha": "sha-minerva",
-                        "download_url": "https://raw.githubusercontent.com/Sainan/warframe-kim-dialogues/senpai/data/MinervaDialogue_rom.dialogue.json",
+                        "sha": "sha-minor",
+                        "download_url": "https://raw.githubusercontent.com/example-org/universe-dialogues/main/data/MinorDialogue_rom.dialogue.json",
                     },
                     {
-                        "name": "VelimirDialogue_rom.dialogue.json",
-                        "path": "data/VelimirDialogue_rom.dialogue.json",
+                        "name": "StubDialogue_rom.dialogue.json",
+                        "path": "data/StubDialogue_rom.dialogue.json",
                         "type": "file",
-                        "sha": "sha-velimir",
-                        "download_url": "https://raw.githubusercontent.com/Sainan/warframe-kim-dialogues/senpai/data/VelimirDialogue_rom.dialogue.json",
+                        "sha": "sha-stub",
+                        "download_url": "https://raw.githubusercontent.com/example-org/universe-dialogues/main/data/StubDialogue_rom.dialogue.json",
                     },
                     {
-                        "name": "ArthurDialogue_rom.dialogue.json",
-                        "path": "data/ArthurDialogue_rom.dialogue.json",
+                        "name": "HeroDialogue_rom.dialogue.json",
+                        "path": "data/HeroDialogue_rom.dialogue.json",
                         "type": "file",
-                        "sha": "sha-arthur",
-                        "download_url": "https://raw.githubusercontent.com/Sainan/warframe-kim-dialogues/senpai/data/ArthurDialogue_rom.dialogue.json",
+                        "sha": "sha-hero",
+                        "download_url": "https://raw.githubusercontent.com/example-org/universe-dialogues/main/data/HeroDialogue_rom.dialogue.json",
                     },
                 ],
             )
-        if url == "https://kim.browse.wf/data/MinervaDialogue_rom.dialogue.json":
+        if url == "https://cdn.example.org/data/MinorDialogue_rom.dialogue.json":
             return httpx.Response(200, json=[{"Id": 1}])
-        if url == "https://kim.browse.wf/data/VelimirDialogue_rom.dialogue.json":
+        if url == "https://cdn.example.org/data/StubDialogue_rom.dialogue.json":
             return httpx.Response(200, json=[{"Id": 1}, {"Id": 2}])
-        if url == "https://kim.browse.wf/data/ArthurDialogue_rom.dialogue.json":
+        if url == "https://cdn.example.org/data/HeroDialogue_rom.dialogue.json":
             return httpx.Response(
                 200,
                 json=[
@@ -410,20 +407,20 @@ def test_warframe_kim_declarative_preset_loading_and_end_to_end_execution(
                     {"Id": 5, "Content": tag_2},
                 ],
             )
-        if url == "https://browse.wf/warframe-public-export-plus/dict.en.json":
+        if url == "https://cdn.example.org/locales/dict.en.json":
             return httpx.Response(
                 200,
                 json={
-                    tag_1: "Hey there, Drifter.",
-                    tag_2: "Stay sharp out there.",
+                    tag_1: "Greetings, Traveler.",
+                    tag_2: "Hold the citadel.",
                 },
             )
-        if url == "https://browse.wf/warframe-public-export-plus/dict.fr.json":
+        if url == "https://cdn.example.org/locales/dict.fr.json":
             return httpx.Response(
                 200,
                 json={
-                    tag_1: "Salut, Voyageur.",
-                    tag_2: "Reste sur tes gardes.",
+                    tag_1: "Salutations, Voyageur.",
+                    tag_2: "Tenez la citadelle.",
                 },
             )
         return httpx.Response(404, text=json.dumps({"url": url}))
@@ -431,25 +428,25 @@ def test_warframe_kim_declarative_preset_loading_and_end_to_end_execution(
     client = httpx.Client(transport=httpx.MockTransport(handler))
     adapter = HttpxJsonAdapter(client=client, max_retries=0)
     service = JsonCollectionService(
-        adapter=adapter, manifest=ManifestStore(tmp_path / "kim_manifest.json")
+        adapter=adapter, manifest=ManifestStore(tmp_path / "preset_manifest.json")
     )
     res = service.run(preset)
 
     assert set(res.filtered_out) == {
-        "MinervaDialogue_rom.dialogue.json",
-        "VelimirDialogue_rom.dialogue.json",
+        "MinorDialogue_rom.dialogue.json",
+        "StubDialogue_rom.dialogue.json",
     }
     assert len(res.documents) == 1
-    arthur = res.documents[0]
-    assert arthur.name == "ArthurDialogue_rom.dialogue.json"
-    assert arthur.source_url == "https://kim.browse.wf/data/ArthurDialogue_rom.dialogue.json"
-    assert arthur.data[0]["Content"] == tag_1
-    assert arthur.data[0]["resolved"] == {
-        "en": "Hey there, Drifter.",
-        "fr": "Salut, Voyageur.",
+    hero = res.documents[0]
+    assert hero.name == "HeroDialogue_rom.dialogue.json"
+    assert hero.source_url == "https://cdn.example.org/data/HeroDialogue_rom.dialogue.json"
+    assert hero.data[0]["Content"] == tag_1
+    assert hero.data[0]["resolved"] == {
+        "en": "Greetings, Traveler.",
+        "fr": "Salutations, Voyageur.",
     }
-    assert arthur.data[1]["resolved"] == {
-        "en": "Stay sharp out there.",
-        "fr": "Reste sur tes gardes.",
+    assert hero.data[1]["resolved"] == {
+        "en": "Hold the citadel.",
+        "fr": "Tenez la citadelle.",
     }
-    assert "resolved" not in arthur.data[2]
+    assert "resolved" not in hero.data[2]

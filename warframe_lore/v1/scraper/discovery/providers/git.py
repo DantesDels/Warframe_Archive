@@ -75,7 +75,7 @@ def _parse(body: bytes, uid: str, term: str) -> list[Candidate]:
             Candidate(
                 id=f"git-{slugify(name)[:24] or i}",
                 universe_id=uid,
-                kind="website",
+                kind="github",
                 location=link,
                 title=name[:180],
                 score=0.65,

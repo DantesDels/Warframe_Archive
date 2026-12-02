@@ -27,6 +27,7 @@ def default_registry() -> ConnectorRegistry:
     from ....json_collection.connector import GithubDirectoryConnector
     from .document import DocumentConnector
     from .feed import FeedConnector
+    from .github_repo import GithubRepoConnector
     from .html import HtmlConnector
     from .local_directory import LocalDirectoryConnector
     from .lzma import LzmaConnector
@@ -40,6 +41,7 @@ def default_registry() -> ConnectorRegistry:
     connectors = (
         LocalDirectoryConnector(),
         GithubDirectoryConnector(),
+        GithubRepoConnector(),
         MultimodalConnector(),
         DocumentConnector(),
         LzmaConnector(),

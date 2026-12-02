@@ -69,10 +69,27 @@ def verify_manifest(export_dir: Path) -> dict[str, Any]:
     return manifest
 
 
+_DOC_STREAM_CANDIDATES = (
+    "exports_bruts/corpus_stream_rag.jsonl",
+    "corpus_stream_rag.jsonl",
+    "documents.jsonl",
+)
+
+
 def load_document_titles(export_dir: Path) -> dict[str, str]:
-    """Map document ids to titles from documents.jsonl (best effort)."""
+    """Map document ids to titles from the JSONL export (with legacy fallback)."""
     titles: dict[str, str] = {}
-    for row in _iter_jsonl(export_dir / "documents.jsonl"):
+    stream_path = next(
+        (
+            export_dir / rel
+            for rel in _DOC_STREAM_CANDIDATES
+            if (export_dir / rel).is_file()
+        ),
+        None,
+    )
+    if stream_path is None:
+        return titles
+    for row in _iter_jsonl(stream_path):
         doc_id = str(row.get("id") or "")
         if doc_id:
             titles[doc_id] = str(row.get("title") or doc_id)

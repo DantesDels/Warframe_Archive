@@ -104,3 +104,17 @@ def load_blueprint(path: Path | str) -> Blueprint:
     file_path = Path(path)
     raw = parse_config_text(file_path.read_text(encoding="utf-8"))
     return blueprint_from_dict(raw)
+
+
+def load_default_blueprint(custom_path: Path | str | None = None) -> Blueprint:
+    """Load a custom blueprint, ``configs/blueprint.default.yaml``, or fallback."""
+    if custom_path is not None and Path(custom_path).is_file():
+        return load_blueprint(custom_path)
+    default_yaml = (
+        Path(__file__).resolve().parent / "configs" / "blueprint.default.yaml"
+    )
+    if default_yaml.is_file():
+        return load_blueprint(default_yaml)
+    from .default_blueprint import DEFAULT_BLUEPRINT_RAW
+
+    return blueprint_from_dict(DEFAULT_BLUEPRINT_RAW)

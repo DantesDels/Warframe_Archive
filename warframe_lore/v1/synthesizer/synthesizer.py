@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 
 from ..blueprint import Blueprint
 from ..graph_engine.graph import KnowledgeGraph
+from ..scraper.ports.outbound.llm import LlmPort
 from .autolink import autolink
+from .domains import inject_llm_narrative
 from .frontmatter import render_frontmatter
 from .manifest import content_hash, is_locked, load_manifest, save_manifest
 from .planning import NotePlan, build_plans
@@ -33,21 +35,29 @@ class SynthesisReport:
 class ObsidianSynthesizer:
     """Render the knowledge graph into an incrementally synced vault."""
 
-    def __init__(self, blueprint: Blueprint, exporter: VaultExporterPort) -> None:
+    def __init__(
+        self,
+        blueprint: Blueprint,
+        exporter: VaultExporterPort,
+        *,
+        llm: LlmPort | None = None,
+    ) -> None:
         self.blueprint = blueprint
         self.exporter = exporter
+        self.llm = llm
 
     def _write_plan(
         self, plan: NotePlan, digest: str, graph: KnowledgeGraph
     ) -> None:
-        body = (
-            autolink(plan.body, graph.entities.values(), plan.self_name)
-            if plan.apply_autolink
-            else plan.body
-        )
         if plan.relative_path.endswith(".canvas"):
-            self.exporter.write_note(plan.relative_path, body)
+            self.exporter.write_note(plan.relative_path, plan.body)
             return
+        rendered = inject_llm_narrative(plan.body, self.llm, plan.narrative_context)
+        body = (
+            autolink(rendered, graph.entities.values(), plan.self_name)
+            if plan.apply_autolink
+            else rendered
+        )
         fields = dict(plan.fields)
         fields["content_hash"] = digest
         fields.setdefault("locked", False)

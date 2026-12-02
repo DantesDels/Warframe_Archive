@@ -12,19 +12,51 @@ from .documents import SourceChunk
 from .entity_parsing import parse_entities, valid_source_id
 from .models import Entity, ExtractedBatch, Relation, UnresolvedRelation
 
+_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
+def strip_reasoning(text: str) -> str:
+    """Remove Qwen/DeepSeek ``<think>...</think>`` reasoning blocks."""
+    cleaned = _THINK_RE.sub("", text)
+    if "</think>" in cleaned:
+        cleaned = cleaned.split("</think>", 1)[1]
+    return cleaned.strip()
+
+
 def _parse_json(text: str) -> dict[str, Any]:
-    raw = text.strip()
-    match = _FENCE_RE.search(raw)
-    if match:
+    raw = strip_reasoning(text)
+    if match := _FENCE_RE.search(raw):
         raw = match.group(1)
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
+    for candidate in (raw, _slice_braces(raw)):
+        if not candidate:
+            continue
+        try:
+            parsed, _ = json.JSONDecoder().raw_decode(candidate)
+            if isinstance(parsed, dict):
+                return parsed
+        except ValueError:
+            continue
+    return {}
+
+
+def _slice_braces(raw: str) -> str:
+    start = raw.find("{")
+    return raw[start:] if start >= 0 else ""
+
+
+def _resolve_relation_type(raw_type: Any, blueprint: Blueprint) -> str:
+    cand = str(raw_type or "").strip()
+    if cand in blueprint.relation_types:
+        return cand
+    norm = cand.upper().replace(" ", "_").replace("-", "_")
+    if norm in blueprint.relation_types:
+        return norm
+    low = cand.casefold()
+    for key, spec in blueprint.relation_types.items():
+        if key.casefold() == low or spec.label.casefold() == low:
+            return key
+    return ""
 
 
 def _relations(
@@ -39,8 +71,8 @@ def _relations(
     for raw in data.get("relations") or []:
         if not isinstance(raw, dict):
             continue
-        relation_type = str(raw.get("type") or "").strip()
-        if relation_type not in blueprint.relation_types:
+        relation_type = _resolve_relation_type(raw.get("type"), blueprint)
+        if not relation_type:
             continue
         source_name = str(raw.get("source") or "").strip()
         target_name = str(raw.get("target") or "").strip()
@@ -48,7 +80,7 @@ def _relations(
         target = by_key.get(canonical_key(target_name))
         source_id = valid_source_id(raw.get("source_id"), allowed, fallback)
         arc = str(raw.get("arc") or "").strip()
-        evolution = str(raw.get("evolution") or "").strip()
+        evolution = str(raw.get("evolution") or raw.get("evidence") or "").strip()
         if source is not None and target is not None and source.id != target.id:
             relations.append(
                 Relation(
@@ -61,7 +93,6 @@ def _relations(
                 )
             )
         elif source_name and target_name and source_name != target_name:
-            # Endpoints may live in another batch: Reduce resolves them.
             unresolved.append(
                 UnresolvedRelation(
                     source_name=source_name,

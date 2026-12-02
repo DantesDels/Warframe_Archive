@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from ..blueprint import Blueprint
 from ..scraper.ports.outbound.llm import LlmPort
 from .analysis import analyze
 from .consolidation import consolidate
 from .documents import SourceChunk, load_chunks, load_document_titles, verify_manifest
-from .extraction import extract_batch
+from .extraction import extract_batch, group_context_batches
 from .graph import KnowledgeGraph
 from .models import ExtractedBatch, SourceExcerpt
 from .ports import GraphStorePort
@@ -19,12 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 class GraphEngine:
-    """Map chunks through the LLM port, reduce and analyze the graph.
-
-    The Map cache plus the content-hash manifest make runs resumable:
-    unchanged chunks are never sent to the LLM again, and the Reduce
-    phase replays cached extractions without any model call.
-    """
+    """Map chunks through the LLM port, reduce and analyze the graph."""
 
     def __init__(
         self,
@@ -34,9 +31,7 @@ class GraphEngine:
         *,
         batch_size: int = 3,
     ) -> None:
-        self.blueprint = blueprint
-        self.llm = llm
-        self.store = store
+        self.blueprint, self.llm, self.store = blueprint, llm, store
         self.batch_size = max(1, batch_size)
 
     def _cached_batch(
@@ -47,61 +42,87 @@ class GraphEngine:
         cached = self.store.load_extraction(chunk.chunk_id)
         if cached is None:
             return None
-        # A cached batch is only replayable while ALL its member chunks
-        # are still present and unchanged; otherwise it is re-extracted.
-        if all(current.get(cid) == manifest.get(cid) for cid in cached.chunk_ids):
-            return cached
-        return None
+        ok = all(current.get(cid) == manifest.get(cid) for cid in cached.chunk_ids)
+        return cached if ok else None
 
-    def run(self, export_dir: Path | str) -> KnowledgeGraph:
+    def run(
+        self,
+        export_dir: Path | str,
+        *,
+        on_progress: Callable[[int, int, int], None] | None = None,
+    ) -> KnowledgeGraph:
         """Build or update the knowledge graph from one Scraper v1 export."""
         export_path = Path(export_dir)
         verify_manifest(export_path)
-        chunks = load_chunks(export_path)
-        titles = load_document_titles(export_path)
-        current = {chunk.chunk_id: chunk.content_hash() for chunk in chunks}
-        manifest = self.store.load_manifest()
-        batches: list[ExtractedBatch] = []
-        seen: set[tuple[str, ...]] = set()
-        pending: list[SourceChunk] = []
-        acknowledged: dict[str, str] = {}
-        for chunk in chunks:
-            cached = self._cached_batch(chunk, current, manifest)
-            if cached is not None:
-                key = tuple(sorted(cached.chunk_ids))
-                if key not in seen:
-                    seen.add(key)
-                    batches.append(cached)
-                acknowledged[chunk.chunk_id] = current[chunk.chunk_id]
-            else:
-                pending.append(chunk)
-        for start in range(0, len(pending), self.batch_size):
-            batch_chunks = pending[start : start + self.batch_size]
+        chunks, titles = load_chunks(export_path), load_document_titles(export_path)
+        current = {c.chunk_id: c.content_hash() for c in chunks}
+        batches, pending, ack = self._partition_chunks(
+            chunks, current, self.store.load_manifest()
+        )
+        grouped = group_context_batches(pending, self.batch_size)
+        succeeded, failed = 0, 0
+        for idx, batch_chunks in enumerate(grouped, start=1):
+            if _budget_exhausted(self.llm):
+                logger.info("LLM budget reached at batch %d/%d", idx, len(grouped))
+                break
+            if on_progress is not None:
+                on_progress(idx, len(grouped), sum(len(b.entities) for b in batches))
             batch = extract_batch(self.llm, self.blueprint, batch_chunks)
             if batch is None:
+                failed += 1
                 continue
+            succeeded += 1
             for chunk in batch_chunks:
                 self.store.save_extraction(chunk.chunk_id, batch)
-                acknowledged[chunk.chunk_id] = current[chunk.chunk_id]
+                ack[chunk.chunk_id] = current[chunk.chunk_id]
             batches.append(batch)
-            self.store.save_manifest(acknowledged)
-        sources = {
-            chunk.chunk_id: SourceExcerpt(
-                text=chunk.text,
-                url=chunk.url,
-                document_title=titles.get(chunk.document_id, chunk.document_id),
-                source_id=chunk.source_id,
+            self.store.save_manifest(ack)
+        if pending and succeeded == 0 and failed > 0 and not batches:
+            detail = str(getattr(self.llm, "last_error", "") or "aucune réponse valide")
+            raise RuntimeError(
+                f"Échec complet de l'agent IA ({failed} lot(s) en erreur, 0 entité) : "
+                f"{detail}"
             )
-            for chunk in chunks
+        sources = {
+            c.chunk_id: SourceExcerpt(
+                text=c.text,
+                url=c.url,
+                source_id=c.source_id,
+                document_title=titles.get(c.document_id, c.document_id),
+            )
+            for c in chunks
         }
         graph = consolidate(batches, sources)
         graph.analysis = analyze(graph)
         self.store.save_graph(graph)
-        self.store.save_manifest(acknowledged)
-        logger.info(
-            "Graph built: %d entities, %d relations, %d chunk(s) re-extracted",
-            len(graph.entities),
-            len(graph.relations),
-            len(pending),
-        )
+        self.store.save_manifest(ack)
         return graph
+
+    def _partition_chunks(
+        self,
+        chunks: list[SourceChunk],
+        current: dict[str, str],
+        manifest: dict[str, str],
+    ) -> tuple[list[ExtractedBatch], list[SourceChunk], dict[str, str]]:
+        batches: list[ExtractedBatch] = []
+        seen: set[tuple[str, ...]] = set()
+        pending: list[SourceChunk] = []
+        ack: dict[str, str] = {}
+        for chunk in chunks:
+            cached = self._cached_batch(chunk, current, manifest)
+            if cached is None:
+                pending.append(chunk)
+                continue
+            if (key := tuple(sorted(cached.chunk_ids))) not in seen:
+                seen.add(key)
+                batches.append(cached)
+            ack[chunk.chunk_id] = current[chunk.chunk_id]
+        return batches, pending, ack
+
+
+def _budget_exhausted(llm: Any) -> bool:
+    for attr in ("remaining_calls", "remaining_tokens"):
+        fn = getattr(llm, attr, None)
+        if callable(fn) and cast(Callable[[], int], fn)() <= 0:
+            return True
+    return False

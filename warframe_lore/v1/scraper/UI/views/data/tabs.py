@@ -1,17 +1,15 @@
-"""Data tab showing scraped/exported files with direct open, MD preview and reset."""
+"""Data tab showing raw exports, AI synthesis trigger, MD preview and direct open."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QItemSelection, QModelIndex, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QDesktopServices, QStandardItemModel
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPushButton,
     QSizePolicy,
     QSplitter,
@@ -20,13 +18,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .cleanup import clear_universe_data, export_dir_for
+from .actions import AiSynthesisWorker, confirm_clear_universe, launch_ai_synthesis
+from .ai_pipeline import AiSynthesisOutcome
+from .cleanup import export_dir_for
 from .markdown_preview import MarkdownPreviewPane
 from .tree import (
-    add_dir,
     data_roots,
     index_file_path,
     open_local_file,
+    populate_tree,
     readable_preview,
 )
 
@@ -36,7 +36,7 @@ def data_view(
     universe: dict[str, Any],
     on_change: Callable[[], None] | None = None,
 ) -> QWidget:
-    """Build the Data tab for one universe with Markdown preview and file open."""
+    """Build the Data tab with raw export browser, AI synthesis and MD preview."""
     widget = QWidget()
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(6, 6, 6, 6)
@@ -49,19 +49,19 @@ def data_view(
     roots_label.setToolTip("\n".join(map(str, roots)))
     roots_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
     roots_label.setMinimumWidth(0)
+    ai_btn = QPushButton("Traiter par IA & Rédiger", objectName="PrimaryButton")
+    ai_btn.setProperty("actionId", "DataAiSynthesizeButton")
+    ai_btn.setToolTip(
+        "Analyser les données brutes via un LLM (GraphEngine) puis rédiger "
+        "les fiches structurées (Synthesizer)"
+    )
     open_file_btn = QPushButton("Ouvrir le fichier", objectName="DataOpenFileButton")
-    open_file_btn.setToolTip("Ouvrir le fichier sélectionné avec l'application système")
     open_file_btn.setEnabled(False)
     open_btn = QPushButton("Ouvrir le dossier", objectName="DataOpenFolderButton")
     clear_btn = QPushButton("Vider les données", objectName="DangerButton")
-    clear_btn.setToolTip(
-        "Supprime les documents collectés, exécutions, exports et cache incrémental "
-        "de cet Univers (conserve l'Univers et ses sources configurées)."
-    )
     bar.addWidget(roots_label, 1)
-    bar.addWidget(open_file_btn)
-    bar.addWidget(open_btn)
-    bar.addWidget(clear_btn)
+    for btn in (ai_btn, open_file_btn, open_btn, clear_btn):
+        bar.addWidget(btn)
     layout.addLayout(bar)
 
     splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -74,9 +74,10 @@ def data_view(
     splitter.setStretchFactor(0, 1)
     splitter.setStretchFactor(1, 2)
     layout.addWidget(splitter, 1)
+    worker_slot: list[AiSynthesisWorker | None] = [None]
 
     def _reload() -> None:
-        _populate(model, data_roots(workspace, uid))
+        populate_tree(model, data_roots(workspace, uid))
         tree.expandAll()
         preview.set_content("")
         open_file_btn.setEnabled(False)
@@ -90,54 +91,41 @@ def data_view(
         idx = index if index is not None else tree.currentIndex()
         open_local_file(index_file_path(idx))
 
-    def _clear_data() -> None:
-        name = str(universe.get("name") or uid)
-        reply = QMessageBox.question(
-            widget,
-            "Vider les données",
-            f"Réinitialiser toutes les données collectées pour « {name} » ?\n\n"
-            "• Documents collectés, historique d'exécutions et versions supprimés\n"
-            "• Fichiers exportés et cache incrémental réinitialisés\n"
-            "• L'Univers et vos sources configurées sont conservés.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-        clear_universe_data(workspace, uid)
+    def _on_ai_done(outcome: AiSynthesisOutcome) -> None:
         _reload()
-        if on_change is not None:
-            on_change()
+        idx_md = outcome.vault_dir / "00_Index.md"
+        if idx_md.is_file():
+            preview.set_content(
+                readable_preview(idx_md), suffix=".md", auto_markdown=True
+            )
 
+    def _run_ai() -> None:
+        launch_ai_synthesis(
+            widget, workspace, uid, index_file_path(tree.currentIndex()),
+            ai_btn, worker_slot, _on_ai_done,
+        )
+
+    def _clear_data() -> None:
+        if confirm_clear_universe(widget, workspace, universe):
+            _reload()
+            if on_change is not None:
+                on_change()
+
+    ai_btn.clicked.connect(_run_ai)
     open_file_btn.clicked.connect(lambda: _open_file())
     open_btn.clicked.connect(_open_folder)
     clear_btn.clicked.connect(_clear_data)
     tree.doubleClicked.connect(_open_file)
     _reload()
-    selection_model = tree.selectionModel()
-    if selection_model is not None:
+    if (sel := tree.selectionModel()) is not None:
         def _on_sel(_s: QItemSelection, _d: QItemSelection) -> None:
             path = index_file_path(tree.currentIndex())
             open_file_btn.setEnabled(path is not None)
-            if path is None:
-                preview.set_content("")
-            else:
-                preview.set_content(
-                    readable_preview(path), suffix=path.suffix, auto_markdown=True
-                )
+            preview.set_content(
+                readable_preview(path) if path else "",
+                suffix=path.suffix if path else "",
+                auto_markdown=True,
+            )
 
-        selection_model.selectionChanged.connect(_on_sel)
+        sel.selectionChanged.connect(_on_sel)
     return widget
-
-
-def _populate(model: QStandardItemModel, roots: list[Path]) -> None:
-    model.clear()
-    root_item = model.invisibleRootItem()
-    if not any(path.exists() for path in roots):
-        empty = QStandardItem("Aucune donnée exportée pour cet univers.")
-        empty.setEditable(False)
-        root_item.appendRow(empty)
-        return
-    for path in roots:
-        if path.exists():
-            add_dir(root_item, path)

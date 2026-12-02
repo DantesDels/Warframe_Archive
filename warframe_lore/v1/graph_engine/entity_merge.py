@@ -34,7 +34,7 @@ def _merge_group(group: list[Entity]) -> Entity:
     facts: list[Fact] = []
     fact_keys: set[tuple[str, str]] = set()
     for entity in group:
-        attributes.update(entity.attributes)
+        _merge_attributes(attributes, entity.attributes)
         for fact in entity.facts:
             fact_key = (canonical_key(fact.statement), fact.source_id)
             if fact_key not in fact_keys:
@@ -48,6 +48,19 @@ def _merge_group(group: list[Entity]) -> Entity:
         attributes=attributes,
         facts=facts,
     )
+
+
+def _merge_attributes(dst: dict[str, object], src: dict[str, object]) -> None:
+    for key, val in src.items():
+        if val in (None, "", []):
+            continue
+        existing = dst.get(key)
+        if isinstance(existing, list) and isinstance(val, list):
+            for entry in val:
+                if entry not in existing:
+                    existing.append(entry)
+        elif existing in (None, "", []):
+            dst[key] = list(val) if isinstance(val, list) else val
 
 
 def cluster_entities(entities: list[Entity]) -> tuple[list[Entity], dict[str, str]]:

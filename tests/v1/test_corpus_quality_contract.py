@@ -193,6 +193,7 @@ class StructuredExportContractTests(unittest.TestCase):
             manifest = emit_artifacts(
                 out_dir, universe, docs,
                 ["json", "jsonl", "csv", "markdown", "sql", "nosql"],
+                write_heuristic_exports=True,
             )
             bucket = json.loads(
                 (out_dir / "Lore_FR.json").read_text(encoding="utf-8")
@@ -212,14 +213,20 @@ class StructuredExportContractTests(unittest.TestCase):
             canon = (out_dir / "Warframe_Canon.md").read_text(encoding="utf-8")
             self.assertIn("### Exemple", canon)
             self.assertNotIn("### Rumeur", canon)
+            raw_dir = out_dir / "exports_bruts"
             for name in (
-                "documents.json", "documents.jsonl", "documents.csv",
-                "documents.sql", "documents.nosql.json",
+                "corpus_brut_complet.json",
+                "corpus_stream_rag.jsonl",
+                "catalogue_metadonnees.csv",
+                "catalogue_extraits.md",
+                "index_urls.sql",
+                "import_nosql_collection.json",
             ):
-                self.assertTrue((out_dir / name).exists(), name)
-            self.assertNotIn("b'", (out_dir / "documents.csv").read_text(
-                encoding="utf-8"
-            ))
+                self.assertTrue((raw_dir / name).exists(), name)
+            self.assertNotIn(
+                "b'",
+                (raw_dir / "catalogue_metadonnees.csv").read_text(encoding="utf-8"),
+            )
             self.assertEqual(2, manifest["document_count"])
 
     def test_large_bucket_count_consolidates_singletons_into_general(self) -> None:
@@ -235,7 +242,10 @@ class StructuredExportContractTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as temp:
             out_dir = Path(temp)
-            emit_artifacts(out_dir, {"id": "u1", "name": "Demo"}, docs, ["json"])
+            emit_artifacts(
+                out_dir, {"id": "u1", "name": "Demo"}, docs, ["json"],
+                write_heuristic_exports=True,
+            )
             self.assertTrue((out_dir / "Major_EN.json").exists())
             self.assertTrue((out_dir / "General_EN.json").exists())
             self.assertFalse((out_dir / "Singleton10_EN.json").exists())

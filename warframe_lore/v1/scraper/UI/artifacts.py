@@ -15,6 +15,9 @@ from ..truth.pipeline import analyze_docs_truth
 from .exports.buckets import write_buckets
 from .exports.markdown import write_corpora
 from .runtime.artifact_formats import (
+    raw_export_path as _raw_export_path,
+)
+from .runtime.artifact_formats import (
     write_csv as _write_csv,
 )
 from .runtime.artifact_formats import (
@@ -64,13 +67,15 @@ def emit_artifacts(
     ]
     files: list[Path] = []
     writers = {
-        "json": lambda: _write_json(out_dir / "documents.json", docs),
-        "jsonl": lambda: _write_jsonl(out_dir / "documents.jsonl", docs),
-        "csv": lambda: _write_csv(out_dir / "documents.csv", rows),
-        "markdown": lambda: _write_md(out_dir / "documents.md", universe, docs),
-        "sql": lambda: _write_sql(out_dir / "documents.sql", docs),
+        "json": lambda: _write_json(_raw_export_path(out_dir, "json"), docs),
+        "jsonl": lambda: _write_jsonl(_raw_export_path(out_dir, "jsonl"), docs),
+        "csv": lambda: _write_csv(_raw_export_path(out_dir, "csv"), rows),
+        "markdown": lambda: _write_md(
+            _raw_export_path(out_dir, "markdown"), universe, docs
+        ),
+        "sql": lambda: _write_sql(_raw_export_path(out_dir, "sql"), docs),
         "nosql": lambda: _write_json(
-            out_dir / "documents.nosql.json",
+            _raw_export_path(out_dir, "nosql"),
             {"collection": "documents", "items": docs},
         ),
     }
@@ -83,8 +88,9 @@ def emit_artifacts(
             files.append(path)
         if reporter is not None:
             reporter.export(fmt.upper())
-    files.extend(write_buckets(out_dir, docs, generated_at))
-    files.extend(write_corpora(out_dir, universe, docs, generated_at))
+    if bool(kwargs.get("write_heuristic_exports", False)):
+        files.extend(write_buckets(out_dir, docs, generated_at))
+        files.extend(write_corpora(out_dir, universe, docs, generated_at))
     if rag_coupling:
         files.append(_write_chunks(out_dir / "chunks.jsonl", universe, docs))
         files.append(
@@ -119,7 +125,7 @@ def emit_artifacts(
 
 
 def _manifest(
-    _out_dir: Path,
+    out_dir: Path,
     universe: dict[str, Any],
     docs: list[dict[str, Any]],
     files: list[Path],
@@ -131,6 +137,7 @@ def _manifest(
         "files": [
             {
                 "name": path.name,
+                "relative_path": path.relative_to(out_dir).as_posix(),
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                 "bytes": path.stat().st_size,
             }

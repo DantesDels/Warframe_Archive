@@ -6,14 +6,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..storage import workspace_data_dir
 from .models import KnowledgeGap, clamp_confidence
 
 
 def gaps_jsonl_path(workspace: Any) -> Path:
-    """Return the canonical data/v1/gaps.jsonl path for this workspace."""
-    ws_path = getattr(workspace, "path", None)
-    base = ws_path.parent if isinstance(ws_path, Path) else Path("data/v1")
-    return base / "gaps.jsonl"
+    """Return the canonical gaps.jsonl path for this workspace."""
+    return workspace_data_dir(workspace) / "gaps.jsonl"
 
 
 def append_gap_jsonl(path: Path, gap: KnowledgeGap) -> None:

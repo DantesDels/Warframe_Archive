@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from ..adapters.outbound.http.client import HttpClientAdapter
+from ..storage import workspace_data_dir
 from ..use_cases.apply_result import apply_result
 from ..use_cases.run_universe import run_universe
 
@@ -43,8 +43,7 @@ def run_targeted_delta(
     ]
     if not selected:
         return {"universe_id": universe_id, "sources": 0, "documents": 0}
-    ws_path = getattr(workspace, "path", None)
-    base = ws_path.parent if isinstance(ws_path, Path) else Path("data/v1")
+    base = workspace_data_dir(workspace)
     caps = dict(workspace.capabilities_for(universe_id))
     snap = SimpleNamespace(
         universes={universe_id: dict(universe)},
@@ -64,7 +63,7 @@ def run_targeted_delta(
     limits = asdict(settings) if is_dc else dict(settings)
     limits["incremental"] = True
     limits["use_cache"] = True
-    formats = list(limits.get("output_formats") or ("json",))
+    formats = list(limits.get("output_formats") or ("jsonl",))
     entry = (
         collector(ctx, universe, formats, limits)
         if collector is not None

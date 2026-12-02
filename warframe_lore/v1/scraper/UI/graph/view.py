@@ -9,6 +9,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from ...graph.model import build_graph
+from ...storage import workspace_data_dir
 from .canvas_actions import (
     focus_node_by_id,
     handle_search_query,
@@ -17,7 +18,6 @@ from .canvas_actions import (
 from .ego import apply_scene_focus, node_neighbors
 from .graphics_view import GraphGraphicsView
 from .hud import GraphCanvasOverlay
-from .items import GraphNodeItem
 from .semantic_worker import (
     SemanticExtractionController,
     load_saved_knowledge_graph,
@@ -30,6 +30,12 @@ from .toolbar import (
     show_fullscreen_graph,
 )
 
+_EMPTY_KG: dict[str, Any] = {
+    "nodes": [],
+    "edges": [],
+    "meta": {"mode": "knowledge"},
+}
+
 
 class GraphCanvas(QWidget):
     """Full-height Graphify-style canvas with floating HUD, Top-N and Ego-Graph."""
@@ -40,22 +46,19 @@ class GraphCanvas(QWidget):
         knowledge_graph: dict[str, Any] | None = None,
         workspace: Any = None, universe: dict[str, Any] | None = None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(parent, minimumHeight=300)
         self._sources_graph, self._knowledge_graph = graph, knowledge_graph
         self._graph, self._export_dir = graph, export_dir
-        self._node_items: list[GraphNodeItem] = []
-        self._selected_id = self._hovered_id = None
-        can_extract = bool(workspace and universe)
-        self.setMinimumHeight(300)
-        layout = QVBoxLayout(self)
+        self._node_items, self._selected_id, self._hovered_id = [], None, None
+        can_extract, layout = bool(workspace and universe), QVBoxLayout(self, spacing=6)
         layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(6)
-        toolbar, self.mode_combo, extract_btn, self._stats_badge = build_graph_toolbar(
+        tb_res = build_graph_toolbar(
             allow_popout=allow_popout, can_extract=can_extract,
             on_mode_changed=self.set_mode, on_open_html=self.open_html_graph,
             on_extract=self.extract_knowledge, on_fullscreen=self.open_fullscreen,
             on_toggle_sidebar=lambda vis: self.sidebar.setVisible(vis),
         )
+        toolbar, self.mode_combo, extract_btn, self._stats_badge = tb_res
         self._extractor = SemanticExtractionController(
             workspace, universe, export_dir, extract_btn,
             self._on_extract_done, self._on_extract_error,
@@ -74,9 +77,9 @@ class GraphCanvas(QWidget):
         self.view.zoom_changed.connect(self.overlay.set_zoom_percent)
         self.view.viewport_resized.connect(self.overlay.reposition)
         self.sidebar = GraphSidebar(
-            graph, on_filter=self._rebuild_scene,
+            graph, on_filter=self._rebuild_scene, parent=self,
             on_search=lambda q: handle_search_query(self, q),
-            on_select_node_id=lambda nid: focus_node_by_id(self, nid), parent=self,
+            on_select_node_id=lambda nid: focus_node_by_id(self, nid),
         )
         self.detail = self.sidebar.detail
         layout.addWidget(make_graph_splitter(self.view, self.sidebar), 1)
@@ -85,13 +88,10 @@ class GraphCanvas(QWidget):
     def set_mode(self, mode: str) -> None:
         idx = self.mode_combo.findData(mode)
         if idx >= 0 and self.mode_combo.currentIndex() != idx:
-            self.mode_combo.setCurrentIndex(idx)
-            return
-        empty_kg = {"nodes": [], "edges": [], "meta": {"mode": "knowledge"}}
-        kg = self._knowledge_graph or empty_kg
+            return self.mode_combo.setCurrentIndex(idx)
+        kg = self._knowledge_graph or _EMPTY_KG
         self._graph = kg if mode == "knowledge" else self._sources_graph
-        self._selected_id = self._hovered_id = None
-        self.overlay.set_focus(None)
+        self.clear_focus()
         self.sidebar.set_graph(self._graph)
         self._rebuild_scene(self.sidebar.enabled_kinds())
 
@@ -103,14 +103,12 @@ class GraphCanvas(QWidget):
         self.set_mode("knowledge")
         self.sidebar.detail.setPlainText(f"Extraction terminée : {summary}")
 
-    def _on_extract_error(self, message: str) -> None:
-        self.sidebar.detail.setPlainText(f"Erreur d'extraction : {message}")
+    def _on_extract_error(self, msg: str) -> None:
+        self.sidebar.detail.setPlainText(f"Erreur d'extraction : {msg}")
 
     def _sync_focus(self) -> None:
-        apply_scene_focus(
-            self.scene, self._node_items,
-            selected_id=self._selected_id, hovered_id=self._hovered_id,
-        )
+        s, h = self._selected_id, self._hovered_id
+        apply_scene_focus(self.scene, self._node_items, selected_id=s, hovered_id=h)
 
     def _rebuild_scene(self, kinds: set[str]) -> None:
         rebuild_canvas_scene(self, kinds)
@@ -120,7 +118,7 @@ class GraphCanvas(QWidget):
         self._sync_focus()
 
     def clear_focus(self) -> None:
-        self._selected_id = None
+        self._selected_id = self._hovered_id = None
         self.overlay.set_focus(None)
         self.sidebar.clear_inspector()
         self._sync_focus()
@@ -135,19 +133,15 @@ class GraphCanvas(QWidget):
 
     def show_node(self, node: dict[str, Any]) -> None:
         nid = str(node.get("id", ""))
-        self._selected_id = nid or None
-        nbs = node_neighbors(self._graph, nid)
+        self._selected_id, nbs = nid or None, node_neighbors(self._graph, nid)
         self.overlay.set_focus(str(node.get("label") or nid), len(nbs))
         self._sync_focus()
         self.sidebar.show_node(node, nbs)
 
     def open_fullscreen(self) -> None:
-        show_fullscreen_graph(
-            self, lambda d: GraphCanvas(
-                self._graph, d, allow_popout=False,
-                export_dir=self._export_dir, knowledge_graph=self._knowledge_graph,
-            ),
-        )
+        ex, kg = self._export_dir, self._knowledge_graph
+        fn = lambda d: GraphCanvas(self._graph, d, allow_popout=False, export_dir=ex, knowledge_graph=kg)  # noqa: E731, E501
+        show_fullscreen_graph(self, fn)
 
     def open_html_graph(self) -> Path:
         return export_and_open_html(self._graph, self._export_dir)
@@ -155,11 +149,9 @@ class GraphCanvas(QWidget):
 
 def graph_view(workspace: Any, universe: dict[str, Any]) -> QWidget:
     """Build the full-height Graph tab for one universe."""
-    uid = str(universe.get("id", ""))
-    ws_path = getattr(workspace, "path", None)
-    base = ws_path.parent if isinstance(ws_path, Path) else Path("data/v1")
+    uid, ex = str(universe.get("id", "")), workspace_data_dir(workspace) / "exports"
     return GraphCanvas(
-        build_graph(workspace, universe_id=uid), export_dir=base / "exports" / uid,
+        build_graph(workspace, universe_id=uid), export_dir=ex / uid,
         knowledge_graph=load_saved_knowledge_graph(workspace, universe),
         workspace=workspace, universe=universe,
     )

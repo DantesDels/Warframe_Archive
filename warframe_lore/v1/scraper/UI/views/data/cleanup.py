@@ -6,10 +6,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-
-def _base_dir(workspace: Any) -> Path:
-    ws_path = getattr(workspace, "path", None)
-    return ws_path.parent if isinstance(ws_path, Path) else Path("data/v1")
+from ....storage import workspace_data_dir as _base_dir
 
 
 def export_dir_for(workspace: Any, universe_id: str) -> Path:

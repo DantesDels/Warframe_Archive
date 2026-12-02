@@ -116,6 +116,11 @@ def build_actions_bar(
 ) -> tuple[QHBoxLayout, list[QPushButton], QLabel]:
     """Build bulk curation buttons and live selection counter."""
     bar = QHBoxLayout(spacing=6)
+    add_btn = QPushButton("+ Ajouter un candidat", objectName="PrimaryButton")
+    add_btn.clicked.connect(
+        lambda _c=False: add_manual(table, workspace, universe, on_change)
+    )
+    bar.addWidget(add_btn)
     bulk_buttons: list[QPushButton] = []
     for label, status, obj_name in STATUS_ACTIONS:
         btn = QPushButton(label, objectName=obj_name or "")
@@ -134,13 +139,8 @@ def build_actions_bar(
     preview_btn.clicked.connect(
         lambda _c=False: preview_children(table, workspace, universe, on_change)
     )
-    add_btn = QPushButton("+ Ajout manuel")
-    add_btn.clicked.connect(
-        lambda _c=False: add_manual(table, workspace, universe, on_change)
-    )
     count_label = QLabel(objectName="MutedHint")
-    for w in (preview_btn, add_btn):
-        bar.addWidget(w)
+    bar.addWidget(preview_btn)
     bar.addStretch(1)
     bar.addWidget(count_label)
     return bar, bulk_buttons, count_label

@@ -101,6 +101,10 @@ _STYLES = (
     "QPushButton:focus { outline: none; }",
     "QPushButton:disabled { background: %(bar_bg)s; color: #94a3b8;"
     " border-color: #cbd5e1; }",
+    "QPushButton#PrimaryButton { background: %(accent)s; color: #ffffff;"
+    " border: 1px solid %(accent)s; border-radius: 4px; padding: 5px 12px;"
+    " font-weight: 600; }",
+    "QPushButton#PrimaryButton:hover { background: #1e40af; border-color: #1e40af; }",
     "QPushButton#DangerButton { background: #fef2f2; color: #b91c1c;"
     " border: 1px solid #fca5a5; border-radius: 4px; padding: 5px 12px; font-weight: 600; }",
     "QPushButton#DangerButton:hover { background: #fee2e2; border-color: #dc2626; }",

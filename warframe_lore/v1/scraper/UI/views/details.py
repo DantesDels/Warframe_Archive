@@ -38,15 +38,15 @@ class DetailPane(QWidget):
         layout.setContentsMargins(12, 8, 12, 8)
         top = QHBoxLayout()
         title_box = QVBoxLayout()
-        self.title = QLabel("Aucun Univers sélectionné")
-        self.title.setStyleSheet("font-size: 20px; font-weight: 700; color: #1e293b;")
-        self.subtitle = QLabel("Sélectionnez un Univers dans l'arborescence.")
-        self.subtitle.setStyleSheet("color: #475569;")
-        self.subtitle.setWordWrap(True)
+        qss_t = "font-size: 20px; font-weight: 700; color: #1e293b;"
+        self.title = QLabel("Aucun Univers sélectionné", styleSheet=qss_t)
+        self.subtitle = QLabel(
+            "Sélectionnez un Univers dans l'arborescence.",
+            styleSheet="color: #475569;", wordWrap=True,
+        )
         title_box.addWidget(self.title)
         title_box.addWidget(self.subtitle)
-        self.caps_button = QPushButton("Capacités...")
-        self.caps_button.setVisible(False)
+        self.caps_button = QPushButton("Capacités", visible=False)
         self.caps_button.clicked.connect(self._edit_capabilities)
         top.addLayout(title_box, 1)
         top.addWidget(self.caps_button)
@@ -78,15 +78,12 @@ class DetailPane(QWidget):
         self.body_layout.addWidget(widget)
 
     def show_universe(
-        self,
-        universe: dict[str, Any] | None,
-        workspace: Any,
+        self, universe: dict[str, Any] | None, workspace: Any,
         on_change: Callable[[], None],
     ) -> None:
         """Render all tabs for the selected universe."""
         if universe is None:
-            self.clear()
-            return
+            return self.clear()
         self._current = (workspace, universe, on_change)
         self.caps_button.setVisible(True)
         uid = str(universe.get("id", ""))

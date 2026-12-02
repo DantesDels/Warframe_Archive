@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from .views.sidebar import Sidebar
 
 from ..settings import SettingsStore
-from ..warframe_seeds import seed_warframe_sources
+from ..storage import default_data_dir
 from .actions import commands
 from .formatting import display_universe_status
 from .runner_ui import handle_finished, start_execution
@@ -36,10 +36,11 @@ class AtelierApp(QMainWindow):
 
     def __init__(self, workspace: Any = None, data_path: Path | None = None) -> None:
         super().__init__()
-        self.data_path = Path(data_path or "data/v1/workspace.json")
+        self.data_path = (
+            Path(data_path) if data_path else default_data_dir() / "workspace.json"
+        )
         self.settings_store = SettingsStore(self.data_path.parent / "settings.json")
         self.workspace = workspace or WorkshopWorkspace(path=self.data_path)
-        seed_warframe_sources(self.workspace)
         self.last_plan: Any = None
         self._thread: Any = None
         self._worker: Any = None

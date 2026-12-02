@@ -1,0 +1,23 @@
+# Generic declarative preset for GitHub JSON collection & localization lookup
+name: community_dialogues_example
+
+discovery:
+  repo: "example-org/universe-dialogues"
+  path: "data"
+  ref: "main"
+  pattern: "*.dialogue.json"
+  mirror_url_template: "https://cdn.example.org/data/{filename}"
+
+filter:
+  min_items: 5
+
+dict_lookup:
+  source_field: "Content"
+  target_field: "resolved"
+  prefix: "/Locale/Dialogue/"
+  dictionaries:
+    en: "https://cdn.example.org/locales/dict.en.json"
+    fr: "https://cdn.example.org/locales/dict.fr.json"
+
+metadata:
+  domain: "dialogues"

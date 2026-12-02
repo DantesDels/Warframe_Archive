@@ -5,19 +5,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .language import detect_language
+from ..language import detect_language
+from .inline import clean_inline, parse_infobox_row
 
 _HEADING = re.compile(r"^(={2,6})\s*(.+?)\s*\1\s*$")
 _BULLET = re.compile(r"^(\*+)\s*(.+)$")
-_TEMPLATE = re.compile(r"\{\{([^{}]*)\}\}")
-_FILE_OR_CAT = re.compile(
-    r"\[\[(?:File|Fichier|Image|Media|Category|Catégorie|Categorie):[^\]]*\]\]",
-    re.I,
-)
-_INTERNAL_LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
-_EXTERNAL_LINK = re.compile(r"\[(https?://[^\s\]]+)\s+([^\]]+)\]")
-_REF = re.compile(r"<ref[^>]*>.*?</ref>|<ref[^>]*/?>", re.S | re.I)
-_HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 _CATEGORIES = re.compile(
     r"\[\[(?:Category|Catégorie|Categorie):([^\]|]+)(?:\|[^\]]*)?\]\]", re.I
 )
@@ -28,25 +20,24 @@ _SPECULATION = (
     "speculation",
     "hors canon",
 )
-_DROP_TEMPLATES = frozenset({
-    "infobox", "navbox", "cite", "reflist", "references", "main", "see also",
-    "gallery", "stub", "cleanup", "toc", "clear", "documentation", "module",
-    "portal", "quotebox", "hatnote", "distinguish", "about", "redirect",
-})
 
 
 def wikitext_to_markdown(text: str) -> str:
-    """Convert generic wiki markup to clean, chunkable Markdown."""
+    """Convert generic wiki markup to clean Markdown while keeping infobox facts."""
     lines: list[str] = []
     for raw in str(text).splitlines():
         line = raw.strip()
-        if not line or line.startswith(("|", "!", "{|", "|}", "|-")):
+        if not line or line.startswith(("!", "{|", "|}", "|-")):
+            continue
+        if line.startswith("|"):
+            if kv := parse_infobox_row(line):
+                lines.append(kv)
             continue
         heading = _HEADING.match(line)
         if heading:
             lines.append(f"{'#' * len(heading.group(1))} {heading.group(2)}")
             continue
-        line = _clean_inline(line)
+        line = clean_inline(line)
         if not line:
             continue
         bullet = _BULLET.match(line)
@@ -112,32 +103,6 @@ def page_metadata(
         "page_url": url, "_source": api, "source_api": api,
         "touched": touched, "revid": revid,
     }
-
-
-def _clean_inline(line: str) -> str:
-    line = _FILE_OR_CAT.sub("", _HTML_COMMENT.sub("", _REF.sub("", line)))
-    for _ in range(5):
-        nxt = _TEMPLATE.sub(_template_text, line)
-        if nxt == line:
-            break
-        line = nxt
-    line = _INTERNAL_LINK.sub(lambda m: (m.group(2) or m.group(1)).strip(), line)
-    line = _EXTERNAL_LINK.sub(lambda m: f"{m.group(2)} ({m.group(1)})", line)
-    return " ".join(line.replace("'''", "").replace("''", "").split()).strip()
-
-
-def _template_text(match: re.Match[str]) -> str:
-    parts = [p.strip() for p in match.group(1).split("|")]
-    if not parts or not parts[0]:
-        return ""
-    name = parts[0].lower()
-    is_meta = any(name.startswith(d) for d in _DROP_TEMPLATES)
-    if is_meta or any("=" in p for p in parts[1:]):
-        return ""
-    pos = [p for p in parts[1:] if p and not p.startswith("#")]
-    if len(pos) == 1:
-        return pos[0]
-    return pos[1] if len(pos) == 2 and len(pos[1]) <= 60 else ""
 
 
 def _section(title: str, heading: str, lines: list[str]) -> dict[str, str]:

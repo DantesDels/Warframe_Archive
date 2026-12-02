@@ -70,7 +70,7 @@ class RestConnector:
                     item.get("title") or item.get("name")
                     or item.get("uniqueName") or item.get("id") or fallback
                 )
-                if title.startswith("/Lotus/"):
+                if title.startswith("/") and title.count("/") >= 2:
                     continue
                 raw_link = item.get("url") or item.get("link") or item.get("html_url")
                 anchor = item.get("uniqueName") or item.get("id") or (index + 1)

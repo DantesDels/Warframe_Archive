@@ -50,17 +50,22 @@ def search_titles(
 def titles_for_categories(
     ctx: ConnectorContext, api: str, cats: list[str], max_pages: int, depth: int
 ) -> list[str]:
-    """Collect deduplicated article titles across multiple categories."""
+    """Collect deduplicated article titles with fair per-category quotas."""
     out: list[str] = []
     seen: set[str] = set()
-    for cat in cats:
+    total_cats = len(cats)
+    for idx, cat in enumerate(cats):
         remaining = max_pages - len(out)
-        for title in category_members(ctx, api, cat, remaining, max_depth=depth):
+        if remaining <= 0:
+            break
+        cats_left = total_cats - idx
+        quota = max(1, (remaining + cats_left - 1) // cats_left)
+        for title in category_members(ctx, api, cat, quota, max_depth=depth):
             if title not in seen:
                 seen.add(title)
                 out.append(title)
-        if len(out) >= max_pages:
-            break
+                if len(out) >= max_pages:
+                    return out
     return out
 
 

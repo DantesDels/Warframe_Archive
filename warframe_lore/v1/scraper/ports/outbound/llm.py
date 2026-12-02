@@ -11,6 +11,7 @@ class LlmRequest:
     prompt: str
     max_tokens: int
     temperature: float = 0.0
+    json_mode: bool = False
 
 
 @dataclass(slots=True)

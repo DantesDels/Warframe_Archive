@@ -11,7 +11,7 @@ from .models import ExtractedBatch
 from .parsing import parse_extraction
 
 logger = logging.getLogger(__name__)
-MAX_BATCH_CHARS = 6_000
+MAX_BATCH_CHARS = 10_000
 
 _PROMPT_TEMPLATE = (
     "You extract a comprehensive, strictly sourced knowledge graph from narrative "

@@ -977,5 +977,6 @@ def test_llama_server_qwen3_quirks_loopback_fallback_and_total_failure(
         },
     )()
     prefs = load_llm_preferences(fake_ws, "u1")
-    assert prefs["max_calls"] == 0
+    assert prefs["max_calls"] == 50
     assert prefs["max_tokens"] == 0
+    assert prefs["batch_size"] == 6

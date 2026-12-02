@@ -36,7 +36,7 @@ def populate_ai_synthesis_form(
     dlg.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
     dlg.api_key_input.setPlaceholderText("Optionnel (ignoré en local)")
 
-    calls = max(0, int(cfg.get("max_calls", 0) or 0))
+    calls = max(0, int(cfg.get("max_calls", 50) if "max_calls" in cfg else 50))
     dlg.max_calls_spin = QSpinBox()
     dlg.max_calls_spin.setRange(0, 100_000)
     dlg.max_calls_spin.setSpecialValueText("Illimité (0)")
@@ -51,7 +51,7 @@ def populate_ai_synthesis_form(
 
     dlg.batch_spin = QSpinBox()
     dlg.batch_spin.setRange(1, 12)
-    dlg.batch_spin.setValue(max(1, int(cfg.get("batch_size", 4) or 4)))
+    dlg.batch_spin.setValue(max(1, int(cfg.get("batch_size", 6) or 6)))
 
     dlg.blueprint_input = QLineEdit()
     dlg.blueprint_input.setObjectName("AiBlueprintInput")

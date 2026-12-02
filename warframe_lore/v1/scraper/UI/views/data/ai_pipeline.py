@@ -42,9 +42,9 @@ class AiSynthesisConfig:
     endpoint: str
     model: str
     api_key: str = ""
-    max_calls: int = 0
+    max_calls: int = 50
     max_tokens: int = 0
-    batch_size: int = 4
+    batch_size: int = 6
     blueprint_path: Path | None = None
 
 

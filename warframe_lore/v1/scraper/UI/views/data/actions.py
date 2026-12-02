@@ -56,9 +56,9 @@ def load_llm_preferences(workspace: Any, universe_id: str) -> dict[str, Any]:
     return {
         "endpoint": str(legacy.get("endpoint") or "http://127.0.0.1:8080/v1"),
         "model": str(legacy.get("model") or ""),
-        "max_calls": 0,
+        "max_calls": 50,
         "max_tokens": 0,
-        "batch_size": 4,
+        "batch_size": 6,
     }
 
 

@@ -78,6 +78,7 @@ class OpenAiCompatLlmAdapter:
             "messages": [{"role": "user", "content": request.prompt}],
             "max_tokens": max_tokens,
             "temperature": float(request.temperature),
+            "cache_prompt": True,
         }
         if request.json_mode:
             payload["response_format"] = {"type": "json_object"}

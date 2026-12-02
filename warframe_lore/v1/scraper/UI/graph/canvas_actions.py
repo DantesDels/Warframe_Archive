@@ -18,6 +18,7 @@ def rebuild_canvas_scene(canvas: Any, kinds: set[str]) -> None:
         focus_id=canvas._selected_id,
     )
     canvas.scene, canvas._node_items = build_scene(sub)
+    canvas.scene.setParent(canvas)
     canvas.view.setScene(canvas.scene)
     for item in canvas._node_items:
         item.node_clicked.connect(canvas.show_node)

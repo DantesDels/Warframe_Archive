@@ -18,7 +18,7 @@ class SettingsTests(unittest.TestCase):
     def test_defaults_are_valid(self):
         settings = Settings()
         self.assertEqual(settings.min_relevance, 60)
-        self.assertEqual(settings.output_formats, ("json", "markdown"))
+        self.assertEqual(settings.output_formats, ("jsonl",))
         self.assertTrue(settings.rag_coupling)
         self.assertEqual(settings.max_pages_per_source, 25)
         self.assertEqual(settings.max_depth, 1)

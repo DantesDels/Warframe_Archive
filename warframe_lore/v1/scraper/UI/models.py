@@ -30,6 +30,7 @@ class UniverseWorkspace:
         for key, default in empty_data().items():
             if not isinstance(self.data.get(key), type(default)):
                 self.data[key] = deepcopy(default)
+        self._dedupe_source_ids()
 
     def save(self) -> None:
         """Persist state when a backing store is configured."""
@@ -100,10 +101,29 @@ class UniverseWorkspace:
         ]
 
     def _unique_id(self, base: str) -> str:
-        existing = {item["id"] for item in self.universes()}
+        existing = {
+            str(item.get("id", ""))
+            for key in ("universes", "sources", "candidates")
+            for item in self.data.get(key, [])
+            if isinstance(item, dict)
+        }
         if base not in existing:
             return base
         suffix = 2
         while f"{base}-{suffix}" in existing:
             suffix += 1
         return f"{base}-{suffix}"
+
+    def _dedupe_source_ids(self) -> None:
+        seen: set[str] = set()
+        for src in self.data.get("sources", []):
+            if not isinstance(src, dict):
+                continue
+            sid = str(src.get("id") or "src")
+            if sid in seen:
+                idx = 2
+                while f"{sid}-{idx}" in seen:
+                    idx += 1
+                sid = f"{sid}-{idx}"
+                src["id"] = sid
+            seen.add(sid)

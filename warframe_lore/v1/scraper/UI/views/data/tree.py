@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QStandardItem
+from PySide6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
+
+from ....storage import workspace_data_dir
 
 TEXT_SUFFIXES = frozenset({
     ".md", ".txt", ".json", ".jsonl", ".csv", ".sql", ".xml", ".log",
@@ -20,11 +22,7 @@ PREVIEW_LIMIT = 200_000
 
 def data_roots(workspace: Any, universe_id: str) -> list[Path]:
     """Return export and linked local-corpus roots for one universe."""
-    workspace_path = getattr(workspace, "path", None)
-    base = (
-        workspace_path.parent if isinstance(workspace_path, Path)
-        else Path("data/v1")
-    )
+    base = workspace_data_dir(workspace)
     roots = [base / "exports" / universe_id]
     sources = (
         workspace.sources_for(universe_id)
@@ -114,3 +112,17 @@ def open_local_file(path: Path | None) -> bool:
     if path is None or not path.is_file():
         return False
     return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))))
+
+
+def populate_tree(model: QStandardItemModel, roots: list[Path]) -> None:
+    """Populate a Data tab tree model from one universe's data roots."""
+    model.clear()
+    root_item = model.invisibleRootItem()
+    if not any(path.exists() for path in roots):
+        empty = QStandardItem("Aucune donnée exportée pour cet univers.")
+        empty.setEditable(False)
+        root_item.appendRow(empty)
+        return
+    for path in roots:
+        if path.exists():
+            add_dir(root_item, path)

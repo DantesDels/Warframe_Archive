@@ -13,17 +13,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ...settings.models import OUTPUT_FORMATS, Settings
+from ...settings.models import (
+    FORMAT_LABELS,
+    FORMAT_SHORT_LABELS,
+    OUTPUT_FORMATS,
+    Settings,
+)
 from .settings_advanced import AdvancedFields
-
-FORMAT_LABELS = {
-    "json": "JSON",
-    "jsonl": "JSONL",
-    "csv": "CSV",
-    "markdown": "Markdown",
-    "sql": "SQL",
-    "nosql": "NoSQL",
-}
 
 
 def build_crawl_section(dialog: Any, body: QVBoxLayout, settings: Settings) -> None:
@@ -103,7 +99,10 @@ def build_output_section(dialog: Any, body: QVBoxLayout, settings: Settings) -> 
     lay = QVBoxLayout(box)
     dialog.formats = {}
     for name in OUTPUT_FORMATS:
-        cb = _check(FORMAT_LABELS.get(name, name), name in settings.output_formats)
+        cb = _check(
+            FORMAT_SHORT_LABELS.get(name, name), name in settings.output_formats
+        )
+        cb.setToolTip(FORMAT_LABELS.get(name, name))
         dialog.formats[name] = cb
         lay.addWidget(cb)
     dialog.rag = _check("Couplage RAG (découpage en chunks)", settings.rag_coupling)

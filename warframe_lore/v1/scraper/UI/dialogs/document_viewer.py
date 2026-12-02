@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...storage import workspace_data_dir
 from ..formatting import coerce_score
 from ..style import apply_theme
 from ..views.data.markdown_preview import MarkdownPreviewPane
@@ -29,8 +30,7 @@ def resolve_document_body(
     doc: dict[str, Any], workspace: Any = None
 ) -> tuple[str, Path | None]:
     """Return full hydrated text and optional local blob path for one document."""
-    ws_path = getattr(workspace, "path", None)
-    base = ws_path.parent if isinstance(ws_path, Path) else Path("data/v1")
+    base = workspace_data_dir(workspace)
     paths: list[Path] = []
     if bp := str(doc.get("blobPath") or "").strip():
         paths.append(Path(bp) if Path(bp).is_absolute() else base / bp)
@@ -68,36 +68,30 @@ class DocumentViewerDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(8)
-
-        card = QFrame()
-        card.setStyleSheet(
-            "QFrame{background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;}"
-        )
+        qss = "QFrame{background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;}"
+        card = QFrame(styleSheet=qss)
         c_lay = QVBoxLayout(card)
         c_lay.setContentsMargins(10, 8, 10, 8)
-        c_lay.setSpacing(4)
         c_lay.addWidget(QLabel(f"<b>{title}</b>", wordWrap=True))
         pct = int(coerce_score(doc.get("relevance", 0)) * 100)
         parts = [
             f"Type : {doc.get('docType') or doc.get('format') or '—'}",
             f"Langue : {doc.get('language') or '—'}",
-            f"Pertinence : {pct} %",
-            f"Taille : {len(self.body_text):,} car.",
+            f"Pertinence : {pct} %", f"Taille : {len(self.body_text):,} car.",
         ]
         if doc.get("category"):
             parts.append(f"Catégorie : {doc['category']}")
-        c_lay.addWidget(
-            QLabel("  ·  ".join(parts), objectName="MutedHint", wordWrap=True)
-        )
+        meta_lbl = QLabel("  ·  ".join(parts), objectName="MutedHint", wordWrap=True)
+        c_lay.addWidget(meta_lbl)
         if self.url:
             c_lay.addWidget(QLabel(self.url, objectName="MutedHint", wordWrap=True))
         layout.addWidget(card)
 
         self.find_input = QLineEdit(
-            objectName="DocViewerFindInput", clearButtonEnabled=True
+            objectName="DocViewerFindInput",
+            clearButtonEnabled=True,
+            placeholderText="Rechercher dans le document...",
         )
-        self.find_input.setPlaceholderText("Rechercher dans le document...")
         self.find_input.textChanged.connect(self._find_text)
         self.find_input.returnPressed.connect(
             lambda: self._find_text(self.find_input.text())

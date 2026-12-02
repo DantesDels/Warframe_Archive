@@ -5,6 +5,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 OUTPUT_FORMATS = ("json", "jsonl", "csv", "markdown", "sql", "nosql")
+DEFAULT_OUTPUT_FORMATS: tuple[str, ...] = ("jsonl",)
+FORMAT_SHORT_LABELS: dict[str, str] = {
+    "json": "JSON",
+    "jsonl": "JSONL",
+    "csv": "CSV",
+    "markdown": "Markdown",
+    "sql": "SQL",
+    "nosql": "NoSQL",
+}
+FORMAT_LABELS: dict[str, str] = {
+    "jsonl": "JSONL (flux RAG)",
+    "json": "JSON (dump brut complet)",
+    "csv": "CSV (catalogue métadonnées)",
+    "markdown": "Markdown (catalogue d'extraits)",
+    "sql": "SQL (index des URLs)",
+    "nosql": "NoSQL (collection documentaire)",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,7 +29,7 @@ class Settings:
     """Defaults applied to every discovery and execution."""
 
     min_relevance: int = 60
-    output_formats: tuple[str, ...] = ("json", "markdown")
+    output_formats: tuple[str, ...] = DEFAULT_OUTPUT_FORMATS
     rag_coupling: bool = True
     max_pages_per_source: int = 25
     max_depth: int = 1

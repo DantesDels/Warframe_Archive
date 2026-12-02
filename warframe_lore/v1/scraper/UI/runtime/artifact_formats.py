@@ -7,6 +7,23 @@ import json
 from pathlib import Path
 from typing import Any
 
+RAW_EXPORTS_DIR = "exports_bruts"
+EXPORT_FILENAMES: dict[str, str] = {
+    "json": "corpus_brut_complet.json",
+    "jsonl": "corpus_stream_rag.jsonl",
+    "csv": "catalogue_metadonnees.csv",
+    "markdown": "catalogue_extraits.md",
+    "sql": "index_urls.sql",
+    "nosql": "import_nosql_collection.json",
+}
+
+
+def raw_export_path(out_dir: Path, fmt: str) -> Path:
+    """Return the descriptive output path under ``exports_bruts/`` for ``fmt``."""
+    target_dir = out_dir / RAW_EXPORTS_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
+    return target_dir / EXPORT_FILENAMES[fmt]
+
 
 def write_json(path: Path, payload: Any) -> Path:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, cast
 
-from PySide6.QtWidgets import QInputDialog, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
-from ...security import validate_import
+from ...dialogs.add_source_dialog import AddSourceDialog
+from ...manual_import import register_manual_candidate
 from ..simple_table import SimpleTable
 from .bulk import apply_bulk_status, batch_context, drop_sources
 from .preview_worker import start_preview
@@ -66,21 +67,29 @@ def preview_children(
 
 
 def add_manual(
-    _table: SimpleTable,
+    table: SimpleTable,
     workspace: Any,
     universe: dict[str, Any],
     on_change: Callable[[], None],
 ) -> None:
-    """Add a manually entered URL or local path after the security gate."""
-    value, ok = QInputDialog.getText(
-        None, "Ajout manuel", "URL ou chemin du document :"
+    """Open the guided dialog to add a manual candidate (and optionally activate it)."""
+    dialog = AddSourceDialog(table, mode="candidate")
+    if not dialog.exec() or dialog.result_payload is None:
+        return
+    payload = dialog.result_payload
+    _, created = register_manual_candidate(
+        workspace,
+        str(universe["id"]),
+        payload["location"],
+        payload["kind"],
+        categories=payload.get("categories") or None,
+        promote=bool(payload.get("promote")),
     )
-    if not ok or not value.strip():
+    if not created:
+        QMessageBox.information(
+            table,
+            "Candidat déjà présent",
+            f"Cet emplacement figure déjà dans les candidats :\n{payload['location']}",
+        )
         return
-    location = value.strip()
-    allowed, reason = validate_import(location)
-    if not allowed:
-        QMessageBox.critical(None, "Sécurité à l'import", reason)
-        return
-    workspace.add_manual_source(str(universe["id"]), location)
     on_change()

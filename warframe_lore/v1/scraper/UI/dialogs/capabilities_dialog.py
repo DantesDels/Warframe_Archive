@@ -75,7 +75,7 @@ class CapabilitiesDialog(QDialog):
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
-        fit_to_screen(self, ideal_width=600, ideal_height=680)
+        fit_to_screen(self, ideal_width=820, ideal_height=680)
 
     def _build_mode_box(self, body: QVBoxLayout, cfg: UniverseCapabilities) -> None:
         box = QGroupBox("Mode de recherche guidé")
@@ -103,20 +103,20 @@ class CapabilitiesDialog(QDialog):
         body.addWidget(box)
 
     def _build_budget_box(self, body: QVBoxLayout, cfg: UniverseCapabilities) -> None:
-        box = QGroupBox("Budgets de collecte")
-        form = QFormLayout(box)
+        box, form = QGroupBox("Budgets de collecte"), QFormLayout()
+        box.setLayout(form)
         self._spinboxes = {
             n: QSpinBox(minimum=lo, maximum=hi, value=int(getattr(cfg.crawl, n)))
             for n, _, lo, hi in _BUDGET_FIELDS
         }
-        for (n, label, _, _) in _BUDGET_FIELDS:
+        for n, label, _, _ in _BUDGET_FIELDS:
             form.addRow(label, self._spinboxes[n])
         body.addWidget(box)
-        self._refresh_mode_help()
+        self._on_mode_changed(-1)
 
     def _build_toggles(self, body: QVBoxLayout, cfg: UniverseCapabilities) -> None:
-        box = QGroupBox("Modules optionnels")
-        lay = QVBoxLayout(box)
+        box, lay = QGroupBox("Modules optionnels"), QVBoxLayout()
+        box.setLayout(lay)
         self._toggles = {
             k: QCheckBox(lbl, checked=bool(getattr(cfg, k).enabled))
             for k, lbl in _TOGGLE_SPECS
@@ -125,16 +125,12 @@ class CapabilitiesDialog(QDialog):
             lay.addWidget(cb)
         body.addWidget(box)
 
-    def _on_mode_changed(self, _index: int) -> None:
+    def _on_mode_changed(self, index: int) -> None:
         if preset := MODES_BY_KEY.get(str(self.mode_combo.currentData() or "custom")):
             self.mode_help.setText(preset.description)
-            for name, spin in self._spinboxes.items():
+            for name, spin in (self._spinboxes.items() if index >= 0 else ()):
                 if (val := getattr(preset, name, None)) is not None:
                     spin.setValue(int(val))
-
-    def _refresh_mode_help(self) -> None:
-        if preset := MODES_BY_KEY.get(str(self.mode_combo.currentData() or "custom")):
-            self.mode_help.setText(preset.description)
 
     def _sync_llm_box(self) -> None:
         keys = ("graph_rag", "fact_check", "self_heal")

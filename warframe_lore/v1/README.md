@@ -16,25 +16,38 @@ flowchart LR
     S3 --> S4["Étape 4 : Vault Obsidian<br/>7+1 domaines interconnectés"]
 ```
 
-### Étape 1 — Collecte multi-sources maximale (`scraper/`)
+### Étape 1 — Collecte multi-sources maximale & Typage Modal (`scraper/` + `modalities/`)
+- **4 modalités universelles dès l'ingestion** (`modalities/classifier.py`, `RawArchiveStore`) :
+  - `narrative_article` : pages wiki, résumés d'arcs, articles encyclopédiques.
+  - `primary_archive` : textes primaires intacts (entrées de codex, journaux, lettres, fragments, transcriptions). **Jamais compactés**, conservés intacts dans `synthese_ia/raw_archives.json` et indexés par entité.
+  - `dialogue_graph` : arbres de dialogues structurés (`*.dialogue.json`, Twine, Ink, scripts de quêtes + dictionnaires `i18n` `en`/`fr`) normalisés vers un schéma universel `(node_id, speaker, text, choices[], conditions[], state_deltas[])`.
+  - `media_feed` : pages médias officielles (webcomics, actualités, transcriptions de trailers, dossiers de mise à jour).
 - **4 grandes familles d'adaptateurs** (`SourceConnectorPort`) :
   1. **Wikipédia** (`MediaWikiConnector` sur `wikipedia.org/w/api.php`).
   2. **Wikis communautaires** (Fandom / MediaWiki générique : pages, catégories équilibrées, transcriptions et conversion des attributs d'infobox `| clé = valeur` en listes Markdown).
   3. **Sites officiels HTML / SPA** (`HtmlConnector`, `SitemapConnector`, `FeedConnector`, `PlaywrightConnector` optionnel, respect `robots.txt` et `ETag`).
   4. **Dépôts GitHub & fichiers locaux** (`GithubRepoConnector` via API `contents` récursive `.md/.json/.jsonl/.yaml/.csv/.txt`, support `GITHUB_TOKEN`, miroirs et manifeste incrémental `sha` ; `GithubDirectoryConnector` ; `LocalDirectoryConnector`).
 - **Sorties brutes explicites (`exports_bruts/`)** :
-  - `corpus_stream_rag.jsonl` (flux principal d'ingestion IA), `corpus_brut_complet.json`, `catalogue_metadonnees.csv`, `catalogue_extraits.md`, `index_urls.sql`, `import_nosql_collection.json`, accompagnés de `chunks.jsonl` et `manifest.json` (SHA-256).
+  - `corpus_stream_rag.jsonl` (flux principal d'ingestion IA), `corpus_brut_complet.json`, `catalogue_metadonnees.csv`, `catalogue_extraits.md`, `index_urls.sql`, `import_nosql_collection.json`, accompagnés de `chunks.jsonl`, `manifest.json` (SHA-256) et `synthese_ia/raw_archives.json`.
 
 ### Étape 2 — Ingestion & Graphe de Connaissances (`graph_engine/`)
-- **Map-Reduce incrémental** via le port agnostique `LlmPort` (`OpenAiCompatLlmAdapter`) et persistance `GraphStorePort` (`JsonGraphStore`) :
-  - Cache du prompt système (`system_prompt` + `cache_prompt`) pour réutiliser le cache KV sur `llama-server`.
-  - Références de provenance compactes (`C0`, `C1`, … résolues vers les `chunk_id` exacts) réduisant de ~60 % les tokens générés par lot.
-  - Récupération déterministe de JSON tronqué (`json_salvage.py`) et nettoyage automatique des balises `<think>...</think>` (Qwen3 / DeepSeek).
-  - Fusion d'alias, déduplication des faits/relations et détection de communautés de Louvain (`analysis.py`).
+- **Triage encyclopédique universel & déduplication inter-miroirs** (`graph_engine/triage/`) :
+  - Filtrage déterministe ultra-rapide (`~1 s` sur `11 000` chunks) réservé à la **Passe A** (découverte d'entités et relations), sans jamais altérer les archives primaires conservées dans `RawArchiveStore`.
+  - Typage strict piloté par blueprint (`exclude_categories`, `exclude_name_patterns`, `reclassify_excluded_to`) empêchant les objets/variantes d'équipement d'entrer dans `03_Personnages/`, et fusion automatique des micro-communautés Louvain partageant le même arc ou la même ère.
+- **Map-Reduce incrémental haute vitesse** via `LlmPort` (`OpenAiCompatLlmAdapter`) et `GraphStorePort` (`JsonGraphStore`) :
+  - Protocole filaire tabulaire compact (`E|` / `R|`) réduisant de ~3× les tokens générés par rapport au JSON verbeux, tout en restant 100 % rétro-compatible JSON (`json_salvage.py`).
+  - Cache KV du prompt système (`cache_prompt: true`), désactivation automatique des blocs `<think>` (`chat_template_kwargs.enable_thinking = false`), et parallélisme auto-adaptatif (`detect_parallel_slots` interrogeant `/props` pour exploiter `-np 2..4`).
+  - Arbitrage IA groupé des conflits inter-sources (`scraper/truth/` + onglet **`Conflits`** → **`Analyser les conflits`** / **`Arbitrer par IA`**), distinguant les vraies contradictions factuelles des simples oppositions narratives entre personnages.
 
-### Étape 3 — Rédaction sourcée & Maillage (`synthesizer/`)
-- **Zéro hallucination** : rédaction exclusivement à partir des faits et attributs sourcés du graphe (`source_id`).
-- **Mode hybride ou déterministe** : prose encyclopédique rédigée par LLM (avec repli déterministe instantané) + génération Python déterministe des tableaux relationnels, mini-graphes **Mermaid**, cartes **`.canvas` Obsidian** (JSON valide), auto-linking `[[Nom_Officiel|Alias]]` (ignorant frontmatter, titres et blocs de code), callouts `> [!cite]- Sources` et synchronisation incrémentale respectant `locked: true`.
+### Étape 3 — Synthèse à Deux Vitesses, Dialogues Mermaid & Grimoire (`synthesizer/`)
+- **Deux modes de rédaction complémentaires** (`depth_mode`) :
+  - **`fast_batch`** : rédaction encyclopédique IA groupée par lots de 8 fiches en parallèle (~3 min 30 à 6 min sur GPU local `Qwen3-8B`).
+  - **`deep_rag`** : rédaction profonde section par section assistée par retriever hybride local (BM25 + index d'entités sur `RawArchiveStore` et `DialogueGraph`), pilotée par `narrator_persona`.
+- **Compilateur déterministe `DialogueGraph -> Mermaid` (`0` appel LLM)** (`synthesizer/grimoire/dialogue_mermaid.py`) :
+  - Compression des chaînes linéaires sans choix, conservation explicite des embranchements, conditions (`CheckBoolean` / `CheckMultiBoolean`) et impacts (`ChemistryDelta`, drapeaux, fins), plus callout repliable `> [!quote]- Transcription complète` contenant l'intégrale verbatim.
+- **Auto-linker chirurgical & Double Sortie Native (`Vault` + `GrimoireCompiler`)** :
+  - Protection stricte des chemins techniques (`/Folder/Sub/Item`), URLs, blocs Mermaid/code, titres et frontmatter YAML, avec liste générique de stopwords.
+  - Assemblage déterministe (`< 1 s`) du Vault en un **Méga-Grimoire unique** (`Grimoire_Complet.md` : couverture, sommaire général ancré et les 7+1 livres ordonnés).
 
 ### Étape 4 — Les 7+1 livrables du Vault Obsidian (`configs/blueprint.default.yaml`)
 
@@ -71,12 +84,20 @@ uv run --no-sync python -m warframe_lore.v1.scraper.UI.launcher
 
 ### Interface en ligne de commande (`aval_cli.py`)
 ```powershell
+# Manifeste déclaratif d'univers (Vault Obsidian + Méga-Grimoire en 1 commande) :
+uv run --no-sync python -m warframe_lore.v1.aval_cli `
+  --manifest .\warframe_lore\v1\configs\universe.example.yaml `
+  --endpoint http://127.0.0.1:8080/v1 `
+  --model Qwen3-8B-Q5_K_M.gguf
+
 # Pipeline complet (Étapes 1 à 4) depuis un nom d'univers et des URLs de départ :
 uv run --no-sync python -m warframe_lore.v1.aval_cli `
   --universe "NomUnivers" `
   --seed "https://en.wikipedia.org/wiki/..." `
   --seed "https://github.com/org/repo" `
   --vault-dir .\mon_vault `
+  --mega-grimoire .\out\Grimoire_Complet.md `
+  --depth-mode deep_rag `
   --endpoint http://127.0.0.1:8080/v1 `
   --model Qwen3-8B-Q5_K_M.gguf
 
@@ -93,13 +114,14 @@ uv run --no-sync python -m warframe_lore.v1.aval_cli `
 
 ## 3. Recommandations pour `llama-server.exe` (`Qwen3-8B`)
 
-Exemple de lancement serveur optimal (`-c 8192`, quantification KV `q8_0`, Flash Attention) :
+Exemple de lancement serveur optimal avec **2 slots parallèles (`-np 2 -c 14336`)**, quantification KV `q8_0` et Flash Attention (permet un traitement complet d'un univers de >600 documents en **~4 à 6 minutes** sur une RTX 4060 8 Go) :
 ```powershell
-llama-server.exe -m Qwen3-8B-Q5_K_M.gguf -ngl 999 -c 8192 -b 2048 -ub 512 -np 1 `
+$env:PATH = "C:\ProgramData\ajean\backends\engine\b12257\runtime;$env:PATH"
+llama-server.exe -m Qwen3-8B-Q5_K_M.gguf -ngl 999 -c 14336 -b 2048 -ub 512 -np 2 `
   --host 127.0.0.1 --port 8080 -ctk q8_0 -ctv q8_0 --reasoning off --flash-attn on
 ```
-- **Endpoint dans l'application** : `http://127.0.0.1:8080/v1` (si `--host 127.0.0.1` est utilisé, n'utilisez pas l'IP LAN de la machine).
-- **Passes incrémentales rapides** : laissez la case *« Rédaction narrative IA par fiche »* décochée pendant vos passes d'extraction de graphe (le Vault s'écrit en `< 1 s` en fin de passe), puis cochez-la uniquement lors de la passe finale de polissage littéraire.
+- **Endpoint dans l'application** : `http://127.0.0.1:8080/v1` (avec `-np 1 -c 8192`, le pipeline s'adapte automatiquement à 1 slot et termine en ~6 minutes).
+- **Rédaction encyclopédique IA groupée** : activée par défaut, elle rédige les synthèses narratives par lots de 8 fiches centrales tout en générant instantanément l'ensemble du maillage Obsidian.
 
 ---
 
@@ -123,6 +145,7 @@ $env:PYTHONPATH=".venv\Lib\site-packages;."
 python -m PyInstaller --noconfirm --onefile --windowed --name AtelierV1 `
   --paths .venv/Lib/site-packages --collect-submodules warframe_lore.v1 `
   --add-data "warframe_lore/v1/configs/blueprint.default.yaml;warframe_lore/v1/configs" `
+  --add-data "warframe_lore/v1/configs/blueprints/encyclopedia_7_books.yaml;warframe_lore/v1/configs/blueprints" `
   --workpath warframe_lore/v1/build --distpath warframe_lore/v1 `
   --specpath warframe_lore/v1/build warframe_lore/v1/scraper/UI/launcher.py
 ```

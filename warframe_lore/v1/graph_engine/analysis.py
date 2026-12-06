@@ -1,14 +1,11 @@
-"""Graph analysis: centrality pivots, communities and cross-arc bridges.
-
-Pure Python (no graph dependency): degree centrality plus deterministic
-greedy modularity community detection, suitable for entity-scale graphs.
-"""
+"""Graph analysis: centrality pivots, merged communities and cross-arc bridges."""
 
 from __future__ import annotations
 
 from collections import Counter
 
-from .graph import Community, GraphAnalysis, KnowledgeGraph
+from .graph import GraphAnalysis, KnowledgeGraph
+from .triage.communities import community_label, merge_same_arc_communities
 
 
 def _adjacency(graph: KnowledgeGraph) -> dict[str, Counter[str]]:
@@ -32,11 +29,7 @@ def _centrality(adjacency: dict[str, Counter[str]]) -> dict[str, float]:
 
 
 def _detect_communities(adjacency: dict[str, Counter[str]]) -> dict[str, int]:
-    """Greedy modularity optimization (Louvain first phase, deterministic).
-
-    Label propagation collapses to one cluster on small bridged graphs;
-    modularity keeps densely linked groups separated by sparse bridges.
-    """
+    """Greedy modularity optimization (Louvain first phase, deterministic)."""
     nodes = sorted(adjacency)
     degree = {node: sum(adjacency[node].values()) for node in nodes}
     total_weight = sum(degree.values()) / 2
@@ -75,44 +68,19 @@ def _detect_communities(adjacency: dict[str, Counter[str]]) -> dict[str, int]:
     return community
 
 
-def _community_label(
-    graph: KnowledgeGraph, member_ids: list[str], centrality: dict[str, float]
-) -> str:
-    arcs: Counter[str] = Counter()
-    members = set(member_ids)
-    for entity_id in member_ids:
-        entity = graph.entities.get(entity_id)
-        if entity:
-            arcs.update(f.arc_or_context for f in entity.facts if f.arc_or_context)
-    for relation in graph.relations:
-        if (
-            relation.source_id_entity in members
-            and relation.target_id_entity in members
-        ):
-            if relation.arc_or_context:
-                arcs[relation.arc_or_context] += 1
-    if arcs:
-        return min(arcs, key=lambda arc: (-arcs[arc], arc))
-    pivot = max(member_ids, key=lambda eid: (centrality.get(eid, 0.0), eid))
-    return graph.entities[pivot].name
-
-
 def analyze(graph: KnowledgeGraph) -> GraphAnalysis:
-    """Compute centrality, detect communities and cross-community bridges."""
+    """Compute centrality, fuse same-arc communities and extract bridges."""
     adjacency = _adjacency(graph)
     centrality = _centrality(adjacency)
     labels = _detect_communities(adjacency)
     groups: dict[int, list[str]] = {}
     for entity_id, label in labels.items():
         groups.setdefault(label, []).append(entity_id)
-    communities = [
-        Community(
-            id=idx,
-            label=_community_label(graph, sorted(members), centrality),
-            entity_ids=sorted(members),
-        )
-        for idx, (_label, members) in enumerate(sorted(groups.items()))
+    raw_communities = [
+        (community_label(graph, sorted(members), centrality), sorted(members))
+        for _lbl, members in sorted(groups.items())
     ]
+    communities = merge_same_arc_communities(raw_communities)
     community_of = {eid: c.id for c in communities for eid in c.entity_ids}
     bridges = [
         relation

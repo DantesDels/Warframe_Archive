@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 from ...graph_engine.parsing import strip_reasoning
 from ...scraper.ports.outbound.llm import LlmPort, LlmRequest
+from .batch_prose import has_llm_budget
+from .batch_prose import prefetch_batched_narratives as _prefetch_impl
 
 logger = logging.getLogger(__name__)
 NARRATIVE_TOKEN = "<!-- LLM_NARRATIVE -->"
@@ -56,37 +57,24 @@ def deterministic_prose(context: dict[str, Any]) -> str:
     return " ".join(parts) if parts else "*Synthèse en attente de faits sourcés.*"
 
 
-def _has_budget(llm: Any) -> bool:
-    for attr in ("remaining_calls", "remaining_tokens"):
-        fn = getattr(llm, attr, None)
-        if callable(fn) and cast(Callable[[], int], fn)() <= 0:
-            return False
-    return True
-
-
 def synthesize_grounded_prose(
-    llm: LlmPort | None, context: dict[str, Any], *, max_tokens: int = 600
+    llm: LlmPort | None, context: dict[str, Any], *, max_tokens: int = 500
 ) -> str:
-    """Generate grounded LLM prose from ``context``, falling back deterministically."""
+    """Generate grounded LLM prose for one item, falling back deterministically."""
     fallback = deterministic_prose(context)
     facts: list[str] = context.get("facts") or []
     attrs: dict[str, Any] = context.get("attributes") or {}
-    if llm is None or (not facts and not attrs) or not _has_budget(llm):
+    if llm is None or (not facts and not attrs) or not has_llm_budget(llm):
         return fallback
     attr_lines = "\n".join(f"- {k}: {v}" for k, v in sorted(attrs.items())) or "—"
-    fact_lines = "\n".join(f"- {f}" for f in facts) or "—"
-    user_prompt = (
+    fact_lines = "\n".join(f"- {f}" for f in facts[:8]) or "—"
+    prompt = (
         f"Sujet : {context.get('subject', '')} ({context.get('domain', 'entité')})\n"
         f"Attributs :\n{attr_lines}\n\nFaits sourcés :\n{fact_lines}"
     )
+    req = LlmRequest(prompt=prompt, system_prompt=_PROSE_SYSTEM, max_tokens=max_tokens)
     try:
-        resp = llm.generate(
-            LlmRequest(
-                prompt=user_prompt,
-                system_prompt=_PROSE_SYSTEM,
-                max_tokens=max_tokens,
-            )
-        )
+        resp = llm.generate(req)
         text = strip_reasoning(resp.text)
         if not text or text.startswith(("{", "[", "```json")):
             return fallback
@@ -96,13 +84,31 @@ def synthesize_grounded_prose(
         return fallback
 
 
+def prefetch_batched_narratives(
+    items: list[tuple[str, dict[str, Any]]],
+    llm: LlmPort | None,
+    *,
+    max_workers: int = 1,
+) -> dict[str, str]:
+    """Synthesize encyclopedic prose in batches of 8 for top central notes."""
+    return _prefetch_impl(
+        items, llm, synthesize_grounded_prose, max_workers=max_workers
+    )
+
+
 def inject_llm_narrative(
-    body: str, llm: LlmPort | None, context: dict[str, Any] | None
+    body: str,
+    llm: LlmPort | None,
+    context: dict[str, Any] | None,
+    *,
+    prefetched: str | None = None,
 ) -> str:
-    """Replace ``NARRATIVE_TOKEN`` in ``body`` with grounded prose."""
+    """Replace ``NARRATIVE_TOKEN`` in ``body`` with prefetched or grounded prose."""
     if NARRATIVE_TOKEN not in body:
         return body
     if not context:
         return body.replace(NARRATIVE_TOKEN, "*Aucun fait disponible.*")
-    prose = synthesize_grounded_prose(llm, context)
+    prose = prefetched or deterministic_prose(context)
+    if prefetched is None and llm is not None:
+        prose = synthesize_grounded_prose(llm, context)
     return body.replace(NARRATIVE_TOKEN, prose)

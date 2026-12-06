@@ -7,16 +7,40 @@ from .models import Entity, Fact
 
 
 def entity_keys(entity: Entity) -> set[str]:
-    """Canonical matching keys for one entity (name, aliases, plurals)."""
+    """Canonical matching keys for one entity (name, aliases, plurals, articles)."""
     keys: set[str] = set()
     for surface in [entity.name, *entity.aliases]:
         key = canonical_key(surface)
         if not key:
             continue
-        keys.add(key)
-        if len(key) > 4 and key.endswith("s"):
-            keys.add(key[:-1])
+        variants = {key}
+        if key.startswith("the ") and len(key) > 6:
+            variants.add(key[4:])
+        for v in list(variants):
+            keys.add(v)
+            if len(v) > 4 and v.endswith("s"):
+                keys.add(v[:-1])
     return keys
+
+
+def _primary_keys(entity: Entity) -> set[str]:
+    key = canonical_key(entity.name)
+    if not key:
+        return set()
+    return {key, key[:-1]} if len(key) > 4 and key.endswith("s") else {key}
+
+
+def _same_referent(group: list[Entity], candidate: Entity) -> bool:
+    if group[0].entity_type != candidate.entity_type:
+        return False
+    cand_primary = _primary_keys(candidate)
+    cand_all = entity_keys(candidate)
+    for member in group:
+        mem_primary = _primary_keys(member)
+        mem_all = entity_keys(member)
+        if (cand_primary & mem_all) or (mem_primary & cand_all):
+            return True
+    return False
 
 
 def _merge_group(group: list[Entity]) -> Entity:
@@ -64,24 +88,22 @@ def _merge_attributes(dst: dict[str, object], src: dict[str, object]) -> None:
 
 
 def cluster_entities(entities: list[Entity]) -> tuple[list[Entity], dict[str, str]]:
-    """Cluster aliased entities and return merged winners plus id remap."""
+    """Cluster aliased entities without false shared-role transitive snowballs."""
     clusters: list[list[Entity]] = []
-    key_to_cluster: dict[str, int] = {}
     for entity in entities:
-        keys = entity_keys(entity)
-        matched = sorted({key_to_cluster[k] for k in keys if k in key_to_cluster})
+        matched = [
+            idx
+            for idx, grp in enumerate(clusters)
+            if grp and _same_referent(grp, entity)
+        ]
         if not matched:
-            key_to_cluster.update({k: len(clusters) for k in keys})
             clusters.append([entity])
             continue
         target = matched[0]
         clusters[target].append(entity)
         for other in matched[1:]:
-            for item in clusters[other]:
-                clusters[target].append(item)
-                key_to_cluster.update({k: target for k in entity_keys(item)})
+            clusters[target].extend(clusters[other])
             clusters[other] = []
-        key_to_cluster.update({k: target for k in keys})
     merged: list[Entity] = []
     id_map: dict[str, str] = {}
     for group in clusters:

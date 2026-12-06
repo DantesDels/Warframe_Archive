@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..blueprint import Blueprint
 from ..scraper.semantic.models import canonical_key
 from .entity_merge import cluster_entities, entity_keys
 from .graph import KnowledgeGraph
@@ -35,11 +36,42 @@ def _resolve_pending(
     return resolved
 
 
+def _apply_blueprint_exclusions(
+    entities: list[Entity], blueprint: Blueprint | None
+) -> list[Entity]:
+    if blueprint is None:
+        return entities
+    kept: list[Entity] = []
+    for ent in entities:
+        spec = blueprint.entity_types.get(ent.entity_type)
+        cat = str(ent.attributes.get("category") or "")
+        if spec is not None and spec.is_excluded(ent.name, cat):
+            retarget = spec.reclassify_excluded_to
+            if retarget and retarget in blueprint.entity_types:
+                ent = Entity(
+                    id=ent.id,
+                    name=ent.name,
+                    entity_type=retarget,
+                    aliases=list(ent.aliases),
+                    attributes=dict(ent.attributes),
+                    facts=list(ent.facts),
+                )
+            else:
+                continue
+        kept.append(ent)
+    return kept
+
+
 def consolidate(
-    batches: list[ExtractedBatch], sources: dict[str, SourceExcerpt]
+    batches: list[ExtractedBatch],
+    sources: dict[str, SourceExcerpt],
+    blueprint: Blueprint | None = None,
 ) -> KnowledgeGraph:
     """Fuse every Map result into one consolidated knowledge graph."""
-    entities, id_map = cluster_entities([e for b in batches for e in b.entities])
+    raw_entities = _apply_blueprint_exclusions(
+        [e for b in batches for e in b.entities], blueprint
+    )
+    entities, id_map = cluster_entities(raw_entities)
     relations = merge_relations(
         [r for b in batches for r in b.relations] + _resolve_pending(batches, entities),
         id_map,

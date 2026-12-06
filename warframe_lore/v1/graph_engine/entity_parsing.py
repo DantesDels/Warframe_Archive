@@ -20,15 +20,73 @@ def valid_source_id(raw: Any, alias_map: dict[str, str], fallback: str) -> str:
     return fallback
 
 
+_UNIVERSAL_TYPE_SYNONYMS: dict[str, str] = {
+    "person": "character",
+    "npc": "character",
+    "hero": "character",
+    "protagonist": "character",
+    "antagonist": "character",
+    "leader": "character",
+    "deity": "character",
+    "organization": "faction",
+    "organisation": "faction",
+    "group": "faction",
+    "order": "faction",
+    "syndicate": "faction",
+    "guild": "faction",
+    "clan": "faction",
+    "species": "faction",
+    "race": "faction",
+    "place": "location",
+    "planet": "location",
+    "world": "location",
+    "city": "location",
+    "region": "location",
+    "sector": "location",
+    "battle": "event",
+    "war": "event",
+    "incident": "event",
+    "treaty": "event",
+    "cataclysm": "event",
+    "quest": "arc",
+    "storyline": "arc",
+    "saga": "arc",
+    "chapter": "arc",
+    "campaign": "arc",
+    "empire": "polity",
+    "kingdom": "polity",
+    "republic": "polity",
+    "regime": "polity",
+    "government": "polity",
+    "state": "polity",
+    "technology": "concept",
+    "phenomenon": "concept",
+    "magic": "concept",
+    "science": "concept",
+    "system": "concept",
+    "artifact": "concept",
+    "disease": "concept",
+    "term": "lexicon",
+    "glossary": "lexicon",
+    "title": "lexicon",
+}
+
+
 def resolve_entity_type(raw_type: Any, blueprint: Blueprint) -> str:
-    """Match declared blueprint entity types case-insensitively (key or label)."""
+    """Match declared blueprint entity types (exact, label, or universal synonym)."""
     cand = str(raw_type or "").strip()
     if cand in blueprint.entity_types:
         return cand
-    low = cand.casefold()
+    low = cand.casefold().rstrip("s")
     for key, spec in blueprint.entity_types.items():
-        if key.casefold() == low or spec.label.casefold() == low:
+        if key.casefold() == low or spec.label.casefold().rstrip("s") == low:
             return key
+    mapped = (
+        _UNIVERSAL_TYPE_SYNONYMS.get(cand.casefold())
+        or _UNIVERSAL_TYPE_SYNONYMS.get(low)
+    )
+    if mapped and mapped in blueprint.entity_types:
+        return mapped
     return ""
 
 
@@ -48,6 +106,16 @@ def parse_entities(
         key = canonical_key(name)
         if not key or not entity_type:
             continue
+        raw_attrs = raw.get("attributes")
+        attrs_in: dict[str, Any] = raw_attrs if isinstance(raw_attrs, dict) else {}
+        cat_hint = str(attrs_in.get("category") or raw.get("category") or "")
+        spec = blueprint.entity_types[entity_type]
+        if spec.is_excluded(name, cat_hint):
+            retarget = spec.reclassify_excluded_to
+            if retarget and retarget in blueprint.entity_types:
+                entity_type = retarget
+            else:
+                continue
         entity = by_key.get(key)
         if entity is None:
             entity = Entity(

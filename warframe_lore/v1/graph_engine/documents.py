@@ -77,7 +77,7 @@ _DOC_STREAM_CANDIDATES = (
 
 
 def load_document_titles(export_dir: Path) -> dict[str, str]:
-    """Map document ids to titles from the JSONL export (with legacy fallback)."""
+    """Map document ids to titles from JSONL or JSON corpus exports."""
     titles: dict[str, str] = {}
     stream_path = next(
         (
@@ -87,30 +87,46 @@ def load_document_titles(export_dir: Path) -> dict[str, str]:
         ),
         None,
     )
-    if stream_path is None:
-        return titles
-    for row in _iter_jsonl(stream_path):
+    rows = _iter_jsonl(stream_path) if stream_path is not None else []
+    if not rows:
+        corpus_json = export_dir / "exports_bruts" / "corpus_brut_complet.json"
+        loaded = read_json(corpus_json, []) if corpus_json.is_file() else []
+        rows = loaded if isinstance(loaded, list) else []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        title = str(row.get("title") or row.get("page_title") or "").strip()
         doc_id = str(row.get("id") or "")
-        if doc_id:
-            titles[doc_id] = str(row.get("title") or doc_id)
+        url = str(row.get("url") or row.get("page_url") or "").strip()
+        if url and title:
+            titles[url] = title
+        if doc_id and title:
+            titles.setdefault(doc_id, title)
     return titles
 
 
 def load_chunks(export_dir: Path) -> list[SourceChunk]:
     """Load every normalized chunk of a Scraper v1 run export."""
     chunks: list[SourceChunk] = []
+    seen_ids: set[str] = set()
     for row in _iter_jsonl(export_dir / "chunks.jsonl"):
         chunk_id = str(row.get("chunk_id") or "")
         text = str(row.get("text") or "")
         if not chunk_id or not text.strip():
             continue
+        url = str(row.get("url") or "")
+        if chunk_id in seen_ids:
+            salt = hashlib.sha1(f"{url}|{text[:80]}".encode()).hexdigest()[:6]
+            base, sep, idx = chunk_id.partition("::")
+            chunk_id = f"{base}-{salt}{sep}{idx}" if sep else f"{chunk_id}-{salt}"
+        seen_ids.add(chunk_id)
         chunks.append(
             SourceChunk(
                 chunk_id=chunk_id,
                 document_id=chunk_id.split("::")[0],
                 source_id=str(row.get("source_id") or ""),
                 text=text,
-                url=str(row.get("url") or ""),
+                url=url,
                 section=str(row.get("section") or ""),
                 version=int(row.get("version") or 1),
             )

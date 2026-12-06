@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
-from typing import Any, cast
 
 from ..blueprint import Blueprint
 from ..scraper.ports.outbound.llm import LlmPort
@@ -15,14 +14,14 @@ from .consolidation import consolidate
 from .documents import SourceChunk, load_chunks, load_document_titles, verify_manifest
 from .extraction import extract_batch, group_context_batches
 from .graph import KnowledgeGraph
-from .models import ExtractedBatch, SourceExcerpt
+from .models import ExtractedBatch
 from .ports import GraphStorePort
-
-logger = logging.getLogger(__name__)
+from .triage import triage_and_compact_chunks
+from .triage.runtime import budget_exhausted, build_sources
 
 
 class GraphEngine:
-    """Map chunks through the LLM port, reduce and analyze the graph."""
+    """Map compacted lore digests through the LLM port, reduce and analyze."""
 
     def __init__(
         self,
@@ -30,15 +29,16 @@ class GraphEngine:
         llm: LlmPort,
         store: GraphStorePort,
         *,
-        batch_size: int = 3,
+        batch_size: int = 8,
+        max_workers: int = 1,
     ) -> None:
         self.blueprint, self.llm, self.store = blueprint, llm, store
-        self.batch_size = max(1, batch_size)
+        self.batch_size, self.max_workers = max(1, batch_size), max(1, max_workers)
 
     def _cached_batch(
         self, chunk: SourceChunk, current: dict[str, str], manifest: dict[str, str]
     ) -> ExtractedBatch | None:
-        if manifest.get(chunk.chunk_id) != current[chunk.chunk_id]:
+        if manifest.get(chunk.chunk_id) != current.get(chunk.chunk_id):
             return None
         c = self.store.load_extraction(chunk.chunk_id)
         if not c or any(current.get(i) != manifest.get(i) for i in c.chunk_ids):
@@ -55,50 +55,55 @@ class GraphEngine:
         """Build or update the knowledge graph from one Scraper v1 export."""
         export_path = Path(export_dir)
         verify_manifest(export_path)
-        chunks, titles = load_chunks(export_path), load_document_titles(export_path)
-        current = {c.chunk_id: c.content_hash() for c in chunks}
+        raw_chunks, titles = load_chunks(export_path), load_document_titles(export_path)
+        triage = triage_and_compact_chunks(raw_chunks, titles)
+        raw_h = {c.chunk_id: c.content_hash() for c in raw_chunks}
+        current = {**raw_h, **{d.chunk_id: d.content_hash() for d in triage.digests}}
         batches, pending, ack = self._partition_chunks(
-            chunks, current, self.store.load_manifest()
+            triage.digests, current, self.store.load_manifest()
         )
+        ack.update({s: current[s] for s in triage.skipped_ids if s in current})
         grouped = group_context_batches(pending, self.batch_size)
-        succeeded, failed = 0, 0
-        for idx, batch_chunks in enumerate(grouped, start=1):
-            stopped = stop_event is not None and stop_event.is_set()
-            if stopped or _budget_exhausted(self.llm):
-                logger.info("Stopping Map phase at batch %d/%d", idx, len(grouped))
+        ok, err = 0, 0
+        for start in range(0, len(grouped), self.max_workers):
+            if (stop_event and stop_event.is_set()) or budget_exhausted(self.llm):
                 break
+            win = grouped[start : start + self.max_workers]
             if on_progress is not None:
-                on_progress(idx, len(grouped), sum(len(b.entities) for b in batches))
-            batch = extract_batch(self.llm, self.blueprint, batch_chunks)
-            if batch is None:
-                failed += 1
-                continue
-            succeeded += 1
-            for chunk in batch_chunks:
-                self.store.save_extraction(chunk.chunk_id, batch)
-                ack[chunk.chunk_id] = current[chunk.chunk_id]
-            batches.append(batch)
+                ent_n = sum(len(b.entities) for b in batches)
+                on_progress(start + 1, len(grouped), ent_n)
+            for b_chunks, batch in zip(win, self._run_window(win), strict=True):
+                if batch is None:
+                    err += 1
+                    continue
+                ok += 1
+                for ch in b_chunks:
+                    self.store.save_extraction(ch.chunk_id, batch)
+                    ack[ch.chunk_id] = current[ch.chunk_id]
+                    for r in triage.represented_ids.get(ch.chunk_id, ()):
+                        if r in current:
+                            ack[r] = current[r]
+                batches.append(batch)
             self.store.save_manifest(ack)
-        if pending and succeeded == 0 and failed > 0 and not batches:
-            detail = str(getattr(self.llm, "last_error", "") or "aucune réponse valide")
-            raise RuntimeError(
-                f"Échec complet de l'agent IA ({failed} lot(s) en erreur, 0 entité) : "
-                f"{detail}"
-            )
-        sources = {
-            c.chunk_id: SourceExcerpt(
-                text=c.text,
-                url=c.url,
-                source_id=c.source_id,
-                document_title=titles.get(c.document_id, c.document_id),
-            )
-            for c in chunks
-        }
-        graph = consolidate(batches, sources)
+        if pending and ok == 0 and err > 0 and not batches:
+            det = str(getattr(self.llm, "last_error", "") or "aucune réponse valide")
+            msg = f"Échec complet de l'agent IA ({err} lot(s) en erreur) : {det}"
+            raise RuntimeError(msg)
+        src_map = build_sources(raw_chunks, triage.digests, titles)
+        graph = consolidate(batches, src_map, self.blueprint)
         graph.analysis = analyze(graph)
         self.store.save_graph(graph)
         self.store.save_manifest(ack)
         return graph
+
+    def _run_window(self, win: list[list[SourceChunk]]) -> list[ExtractedBatch | None]:
+        if len(win) == 1 or self.max_workers <= 1:
+            return [extract_batch(self.llm, self.blueprint, win[0])]
+        with ThreadPoolExecutor(max_workers=len(win)) as pool:
+            futs = [
+                pool.submit(extract_batch, self.llm, self.blueprint, w) for w in win
+            ]
+            return [f.result() for f in futs]
 
     def _partition_chunks(
         self,
@@ -120,11 +125,3 @@ class GraphEngine:
                 batches.append(cached)
             ack[chunk.chunk_id] = current[chunk.chunk_id]
         return batches, pending, ack
-
-
-def _budget_exhausted(llm: Any) -> bool:
-    for attr in ("remaining_calls", "remaining_tokens"):
-        fn = getattr(llm, attr, None)
-        if callable(fn) and cast(Callable[[], int], fn)() <= 0:
-            return True
-    return False

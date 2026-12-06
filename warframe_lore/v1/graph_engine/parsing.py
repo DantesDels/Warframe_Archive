@@ -10,8 +10,34 @@ from .documents import SourceChunk
 from .entity_parsing import parse_entities, valid_source_id
 from .json_salvage import decode_llm_json, strip_reasoning
 from .models import Entity, ExtractedBatch, Relation, UnresolvedRelation
+from .triage.pipe_parser import has_pipe_records, parse_pipe_records
 
 __all__ = ["parse_extraction", "strip_reasoning"]
+
+
+_RELATION_SYNONYMS: dict[str, str] = {
+    "BELONGS_TO": "MEMBER_OF",
+    "IN_FACTION": "MEMBER_OF",
+    "AFFILIATED_WITH": "MEMBER_OF",
+    "INVOLVES_FACTION": "IMPLICATES_FACTION",
+    "INVOLVES": "ACTOR_IN",
+    "PARTICIPATES_IN": "ACTOR_IN",
+    "FOUGHT_IN": "ACTOR_IN",
+    "CAUSES": "TRIGGERS",
+    "LED_TO": "TRIGGERS",
+    "RESULT_OF": "CONSEQUENCE_OF",
+    "FOLLOWS": "CONSEQUENCE_OF",
+    "RULES": "GOVERNED_BY",
+    "GOVERNS": "LEADS",
+    "COMMANDS": "LEADS",
+    "CREATED": "RELATED_TO",
+    "CREATED_BY": "ORIGINATES_FROM",
+    "ENEMY_OF": "OPPOSES",
+    "FIGHTS": "OPPOSES",
+    "ALLY_OF": "ALLIED_WITH",
+    "IN_LOCATION": "LOCATED_IN",
+    "BASED_IN": "LOCATED_IN",
+}
 
 
 def _resolve_relation_type(raw_type: Any, blueprint: Blueprint) -> str:
@@ -21,6 +47,9 @@ def _resolve_relation_type(raw_type: Any, blueprint: Blueprint) -> str:
     norm = cand.upper().replace(" ", "_").replace("-", "_")
     if norm in blueprint.relation_types:
         return norm
+    mapped = _RELATION_SYNONYMS.get(norm)
+    if mapped and mapped in blueprint.relation_types:
+        return mapped
     low = cand.casefold()
     for key, spec in blueprint.relation_types.items():
         if key.casefold() == low or spec.label.casefold() == low:
@@ -87,11 +116,16 @@ def build_chunk_alias_map(chunks: list[SourceChunk]) -> dict[str, str]:
 def parse_extraction(
     text: str, blueprint: Blueprint, chunks: list[SourceChunk]
 ) -> ExtractedBatch:
-    """Turn one LLM answer into a validated batch, keeping provenance."""
+    """Turn one LLM answer (pipe lines or JSON) into a validated batch."""
     chunk_ids = [chunk.chunk_id for chunk in chunks]
     alias_map = build_chunk_alias_map(chunks)
     fallback = chunk_ids[0] if chunk_ids else ""
-    data = decode_llm_json(text)
+    cleaned = strip_reasoning(text)
+    data = (
+        parse_pipe_records(cleaned)
+        if has_pipe_records(cleaned)
+        else decode_llm_json(cleaned)
+    )
     by_key = parse_entities(data, blueprint, alias_map, fallback)
     relations, unresolved = _relations(data, blueprint, by_key, alias_map, fallback)
     return ExtractedBatch(

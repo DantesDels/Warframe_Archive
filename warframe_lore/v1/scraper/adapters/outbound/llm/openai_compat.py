@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from threading import Lock, local
 from typing import Any, cast
 
 import requests
@@ -12,7 +13,7 @@ from .endpoint_probe import normalize_openai_endpoint
 
 _DEFAULT_TIMEOUT = (10.0, 300.0)
 _UNLIMITED = 1_000_000_000
-_EXT_KEYS = frozenset({"response_format", "cache_prompt"})
+_EXT_KEYS = frozenset({"response_format", "cache_prompt", "chat_template_kwargs"})
 
 
 @dataclass(slots=True)
@@ -37,7 +38,7 @@ class OpenAiCompatLlmAdapter:
     ) -> None:
         self.budget, self.http_client, self.timeout = budget, http_client, timeout
         self.api_key = api_key or str(getattr(budget, "api_key", "") or "")
-        self._session = requests.Session() if http_client is None else None
+        self._tls, self._lock = local(), Lock()
         self.calls = self.failed_calls = self.tokens_used = 0
         self.last_error = ""
 
@@ -70,11 +71,11 @@ class OpenAiCompatLlmAdapter:
             "model": self.budget.model, "messages": msgs,
             "max_tokens": min(max(1, request.max_tokens), remaining),
             "temperature": float(request.temperature), "cache_prompt": True,
+            "chat_template_kwargs": {"enable_thinking": False},
         }
         if request.json_mode:
             payload["response_format"] = {"type": "json_object"}
         data = self._post_completion(url, payload, headers)
-        self.calls += 1
         choices = data.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         raw_msg, raw_usage = first.get("message"), data.get("usage")
@@ -82,7 +83,9 @@ class OpenAiCompatLlmAdapter:
         usage = cast(dict[str, Any], raw_usage) if isinstance(raw_usage, dict) else {}
         text = str(msg.get("content") or "").strip()
         used = int(usage.get("total_tokens", 0) or max(1, len(text) // 4))
-        self.tokens_used += used
+        with self._lock:
+            self.calls += 1
+            self.tokens_used += used
         model = str(data.get("model") or self.budget.model)
         return LlmResponse(
             text=text, tokens_used=used, model=model,
@@ -92,8 +95,9 @@ class OpenAiCompatLlmAdapter:
     def _post_completion(
         self, url: str, payload: dict[str, Any], headers: dict[str, str]
     ) -> dict[str, Any]:
-        client = self.http_client if self.http_client is not None else self._session
-        assert client is not None
+        client = self.http_client or getattr(self._tls, "session", None)
+        if client is None:
+            client = self._tls.session = requests.Session()
         try:
             resp = client.post(url, json=payload, headers=headers, timeout=self.timeout)
             status = int(getattr(resp, "status_code", 0))

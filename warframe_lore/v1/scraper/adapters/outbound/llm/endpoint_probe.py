@@ -89,3 +89,23 @@ def discover_reachable_endpoint(
         "Si vous lancez llama-server avec --host 127.0.0.1 --port 8080, "
         "utilisez http://127.0.0.1:8080/v1."
     )
+
+
+def detect_parallel_slots(endpoint: str) -> int:
+    """Return optimal parallel worker count from server ``/props`` or host type."""
+    base = normalize_openai_endpoint(endpoint)
+    if not base:
+        return 1
+    parsed = urlparse(base)
+    host = (parsed.hostname or "").lower()
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        return 3
+    root = f"{parsed.scheme}://{parsed.netloc}"
+    try:
+        resp = requests.get(f"{root}/props", timeout=(1.0, 2.0))
+        if resp.status_code == 200 and isinstance(data := resp.json(), dict):
+            slots = int(data.get("total_slots", 1) or 1)
+            return max(1, min(4, slots))
+    except Exception:  # noqa: BLE001
+        pass
+    return 1

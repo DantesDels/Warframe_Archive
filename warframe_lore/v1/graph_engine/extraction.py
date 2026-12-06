@@ -1,4 +1,4 @@
-"""Map phase: batched LLM extraction driven by the declarative blueprint."""
+"""Map phase: high-density batched LLM extraction driven by the blueprint."""
 
 from __future__ import annotations
 
@@ -11,29 +11,27 @@ from .models import ExtractedBatch
 from .parsing import parse_extraction
 
 logger = logging.getLogger(__name__)
-MAX_BATCH_CHARS = 9_000
-DEFAULT_EXTRACT_MAX_TOKENS = 4_096
+MAX_BATCH_CHARS = 18_500
+DEFAULT_EXTRACT_MAX_TOKENS = 560
 
 _SYSTEM_TEMPLATE = (
-    "Extract a strictly sourced knowledge graph from the user's chunks.\n"
-    "Output MINIFIED single-line JSON (no indentation) with keys "
-    "\"entities\" and \"relations\". Omit empty fields/arrays.\n"
-    "entities: [{{\"name\":str,\"type\":one of [{entity_types}],"
-    "\"aliases\":[str],\"attributes\":{{...}},"
-    "\"facts\":[{{\"statement\":str,\"source_id\":\"C0\",\"arc\":str}}]}}]\n"
-    "relations: [{{\"source\":str,\"target\":str,\"type\":one of [{relation_types}],"
-    "\"arc\":str,\"evolution\":str,\"source_id\":\"C0\"}}]\n"
+    "Extract a strictly sourced encyclopedic knowledge graph from [CHUNK] blocks.\n"
+    "Output ONLY compact pipe-delimited lines (no prose, no JSON, no fences):\n"
+    "E|Name|type|Alias1;Alias2|EraOrArc|C0|Concise sourced fact|key=val;key=val\n"
+    "R|SubjectEntity|RELATION_TYPE|ObjectEntity|EraOrArc|C0|Short role or cause\n"
+    "STRICT type (MUST be one of these exact words): {entity_types}\n"
+    "STRICT RELATION_TYPE (MUST be one of these exact words): {relation_types}\n"
     "Rules:\n"
-    "- Use the short chunk ref (C0, C1, ...) as \"source_id\" to save tokens.\n"
-    "- Keep at most 4 concise, high-value facts per entity; merge duplicates.\n"
-    "- Populate domain attributes only when stated: event(era,date,order), "
-    "arc(arc_kind,summary), character(psychology,motivations,evolution,"
-    "major_actions,minor_actions), faction(ideology,philosophy,objectives), "
-    "polity(regime_type,origins,current_state,power_balance), "
-    "concept(category,reality_status,narrative_role), "
-    "lexicon(definition,usage_context).\n"
-    "- Link events to actors, factions, arcs, locations, and causal neighbors. "
-    "Zero invention."
+    "- Put real entity names from the text in SubjectEntity and ObjectEntity.\n"
+    "- Put the exact chunk ref (C0, C1, ...) in column 6. Write - for empty columns.\n"
+    "- NEVER output angle brackets or placeholder names not in the [CHUNK] text.\n"
+    "- Cover diverse domains present in text: character, faction, event, arc, "
+    "polity (regimes/empires), concept (tech/magic/science), lexicon (terms), "
+    "and location.\n"
+    "- Optional key=val keys: era, date, order, arc_kind, psychology, motivations, "
+    "evolution, major_actions, ideology, philosophy, objectives, regime_type, "
+    "origins, current_state, category, narrative_role, definition.\n"
+    "- Emit 8 to 11 E| lines and 8 to 11 R| lines linking entities across chunks."
 )
 
 
@@ -82,7 +80,7 @@ def extract_batch(
     *,
     max_tokens: int = DEFAULT_EXTRACT_MAX_TOKENS,
 ) -> ExtractedBatch | None:
-    """Run one budgeted LLM call; return None when the call or JSON parse failed."""
+    """Run one budgeted LLM call; return None when the call or parse failed."""
     if not chunks:
         return ExtractedBatch()
     sys_prompt = build_system_prompt(blueprint)
@@ -93,7 +91,7 @@ def extract_batch(
                 prompt=user_prompt,
                 system_prompt=sys_prompt,
                 max_tokens=max_tokens,
-                json_mode=True,
+                json_mode=False,
             )
         )
     except Exception as exc:  # noqa: BLE001
@@ -104,8 +102,8 @@ def extract_batch(
         not batch.entities
         and not batch.relations
         and not batch.unresolved_relations
-        and '"name"' in response.text
+        and ('"name"' in response.text or "E|" in response.text)
     ):
-        logger.warning("Discarding corrupted LLM JSON batch; will retry later")
+        logger.warning("Discarding unparseable LLM batch; will retry later")
         return None
     return batch

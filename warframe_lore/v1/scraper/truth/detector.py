@@ -49,7 +49,7 @@ def _detect_group_conflicts(
     ranked = sorted(reps, key=lambda c: (-c.trust_weight, c.id))
     lead = ranked[0]
     for challenger in ranked[1:]:
-        if _values_compatible(lead, challenger):
+        if _same_origin_doc(lead, challenger) or _values_compatible(lead, challenger):
             continue
         lead.status = "conflicting"
         challenger.status = "conflicting"
@@ -70,6 +70,12 @@ def _detect_group_conflicts(
                 status="open", created_at=now,
             )
         )
+
+
+def _same_origin_doc(a: Claim, b: Claim) -> bool:
+    if a.document_id and b.document_id and a.document_id == b.document_id:
+        return True
+    return bool(a.url and b.url and a.url == b.url)
 
 
 def _values_compatible(a: Claim, b: Claim) -> bool:

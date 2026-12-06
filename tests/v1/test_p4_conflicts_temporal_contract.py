@@ -304,3 +304,81 @@ def test_ui_conflicts_tab_trust_dialog_and_fact_check_capability(
     labels = [tabs.tabText(i) for i in range(tabs.count())]
     assert any(label.startswith("Conflits (1)") for label in labels)
     pane.close()
+
+
+def test_character_oppositions_and_title_prefixes_filtered_and_ai_arbitrated() -> None:
+    """Ensure title colons/abilities do not fake conflicts and AI batch resolves."""
+    from warframe_lore.v1.scraper.ports.outbound.llm import LlmRequest, LlmResponse
+
+    docs = [
+        {
+            "id": "d-hero-a",
+            "sourceId": "s-web",
+            "url": "https://game.example.com/heroes/alpha",
+            "title": "Chronicles: Alpha",
+            "content": "Chronicles: Alpha\nAbility 1: Solar Flare\nCreator: Guild One",
+        },
+        {
+            "id": "d-hero-b",
+            "sourceId": "s-web",
+            "url": "https://game.example.com/heroes/beta",
+            "title": "Chronicles: Beta",
+            "content": "Chronicles: Beta\nAbility 1: Frost Nova\nCreator: Guild Two",
+        },
+        {
+            "id": "d-wiki-a",
+            "sourceId": "s-wiki",
+            "url": "https://wiki.example.org/Alpha",
+            "title": "Alpha",
+            "content": "Alpha was created by Ancient Synod.",
+        },
+        {
+            "id": "d-blog",
+            "sourceId": "s-blog",
+            "url": "https://fan.example.net/rift",
+            "title": "Rift",
+            "content": "Rift is located in North Sector.",
+        },
+        {
+            "id": "d-off",
+            "sourceId": "s-off",
+            "url": "https://game.example.com/rift",
+            "title": "Rift",
+            "content": "Rift is located in South Sector.",
+        },
+    ]
+    sources = [
+        {"id": "s-off", "trustProfile": "official"},
+        {"id": "s-web", "trustProfile": "official"},
+        {"id": "s-wiki", "trustProfile": "community_wiki"},
+        {"id": "s-blog", "trustProfile": "third_party"},
+    ]
+
+    class _BatchArbitratorLlm:
+        calls = 0
+
+        def generate(self, req: LlmRequest) -> LlmResponse:
+            self.calls += 1
+            assert "[C0]" in req.prompt and "[C1]" in req.prompt
+            return LlmResponse(
+                text=(
+                    "C0|character_opposition|none|Deux personnages distincts\n"
+                    "C1|contradiction|A|La source officielle prévaut sur le blog\n"
+                ),
+                tokens_used=60,
+                model="mock",
+            )
+
+    llm = _BatchArbitratorLlm()
+    report = analyze_docs_truth(
+        docs, sources, "u-chronicles", llm_adapter=llm, auto_resolve=True
+    )
+    # Zero bogus conflicts on "Chronicles" or "Ability 1"
+    subjects = {c.subject for c in report.conflicts}
+    assert "Chronicles" not in subjects
+    assert "Ability 1" not in subjects
+    assert llm.calls == 1
+    assert report.stats["ai_dismissed"] == 1
+    assert report.stats["open_conflicts"] == 0
+    statuses = {c.status for c in report.conflicts}
+    assert statuses == {"dismissed", "resolved_a"}

@@ -16,7 +16,7 @@ def value_signature(claim: Claim) -> str:
 def apply_temporal_supersession(
     bucket: list[Claim], history: list[TemporalEvent]
 ) -> list[Claim]:
-    """Mark older same-source claims obsolete when superseded by newer ones."""
+    """Mark older same-source claims obsolete when a newer timestamp exists."""
     by_source: dict[str, list[Claim]] = defaultdict(list)
     for claim in bucket:
         origin = claim.source_id or claim.document_id
@@ -26,6 +26,16 @@ def apply_temporal_supersession(
     for origin, items in by_source.items():
         if len(items) == 1:
             active.append(items[0])
+            continue
+        distinct_ts = {c.timestamp for c in items if c.timestamp}
+        if len(distinct_ts) < 2:
+            # Same crawl / no chronological update: keep distinct values active
+            seen_sigs: set[str] = set()
+            for item in items:
+                sig = value_signature(item)
+                if sig not in seen_sigs:
+                    seen_sigs.add(sig)
+                    active.append(item)
             continue
         ordered = sorted(items, key=lambda c: (c.timestamp, c.document_id, c.chunk_id))
         latest = ordered[-1]

@@ -60,19 +60,27 @@ def build_actions_bar(
     on_change: Callable[[], None],
     workers: list[TruthAnalysisWorker],
 ) -> tuple[QHBoxLayout, list[QPushButton]]:
-    """Create analysis, trust-profile and human arbitration action buttons."""
+    """Create AI analysis, AI arbitration, trust-profile and manual action buttons."""
     bar = QHBoxLayout()
     uid = str(universe.get("id", ""))
 
     analyze_btn = QPushButton("Analyser les conflits")
     analyze_btn.setObjectName("AnalyzeConflictsButton")
+    ai_resolve_btn = QPushButton("Arbitrer par IA")
+    ai_resolve_btn.setObjectName("AiArbitrateConflictsButton")
     trust_btn = QPushButton("Profils de confiance...")
     trust_btn.setObjectName("TrustProfilesButton")
 
-    def _run_analysis() -> None:
+    def _launch_truth(*, auto_resolve: bool) -> None:
         analyze_btn.setEnabled(False)
-        analyze_btn.setText("Analyse...")
-        worker = TruthAnalysisWorker(workspace, universe)
+        ai_resolve_btn.setEnabled(False)
+        ai_lbl = "Arbitrage IA..." if auto_resolve else "Arbitrer par IA"
+        an_lbl = "Analyse IA..." if not auto_resolve else "Analyser les conflits"
+        ai_resolve_btn.setText(ai_lbl)
+        analyze_btn.setText(an_lbl)
+        worker = TruthAnalysisWorker(
+            workspace, universe, use_ai=True, auto_resolve=auto_resolve
+        )
         workers.append(worker)
         worker.finished_summary.connect(
             lambda msg: (detail.setText(f"Analyse terminée : {msg}"), on_change())
@@ -80,7 +88,9 @@ def build_actions_bar(
         worker.failed.connect(
             lambda err: (
                 analyze_btn.setEnabled(True),
+                ai_resolve_btn.setEnabled(True),
                 analyze_btn.setText("Analyser les conflits"),
+                ai_resolve_btn.setText("Arbitrer par IA"),
                 detail.setText(f"Erreur d'analyse : {err}"),
             )
         )
@@ -91,10 +101,11 @@ def build_actions_bar(
         if dlg.exec():
             on_change()
 
-    analyze_btn.clicked.connect(_run_analysis)
+    analyze_btn.clicked.connect(lambda: _launch_truth(auto_resolve=False))
+    ai_resolve_btn.clicked.connect(lambda: _launch_truth(auto_resolve=True))
     trust_btn.clicked.connect(_edit_trust)
-    bar.addWidget(analyze_btn)
-    bar.addWidget(trust_btn)
+    for b in (analyze_btn, ai_resolve_btn, trust_btn):
+        bar.addWidget(b)
 
     def _arbitrate(decision: str) -> None:
         selected = table.selected_ids()

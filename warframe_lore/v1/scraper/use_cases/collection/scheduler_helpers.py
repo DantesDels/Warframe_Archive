@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ..observability.deadline import DEFAULT_SOURCE_TIMEOUT, SourceDeadline
+from ...observability.deadline import DEFAULT_SOURCE_TIMEOUT, SourceDeadline
 
 
 def rate_wait(host: str, host_next: dict[str, float], delay: float) -> float:

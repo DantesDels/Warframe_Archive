@@ -13,7 +13,7 @@ from warframe_lore.v1.scraper.adapters.outbound.connectors.local_directory impor
     LocalDirectoryConnector,
 )
 from warframe_lore.v1.scraper.ports.outbound.sources import ConnectorContext
-from warframe_lore.v1.scraper.use_cases.collect_source import collect_source
+from warframe_lore.v1.scraper.use_cases.collection.collect_source import collect_source
 
 
 class _Client:

@@ -39,7 +39,8 @@ class OpenAiCompatLlmAdapter:
         self.budget, self.http_client, self.timeout = budget, http_client, timeout
         self.api_key = api_key or str(getattr(budget, "api_key", "") or "")
         self._tls, self._lock = local(), Lock()
-        self.calls = self.failed_calls = self.tokens_used = 0
+        self.calls = self.failed_calls = self.consecutive_failures = 0
+        self.tokens_used = 0
         self.last_error = ""
 
     def remaining_tokens(self) -> int:
@@ -86,6 +87,7 @@ class OpenAiCompatLlmAdapter:
         with self._lock:
             self.calls += 1
             self.tokens_used += used
+            self.consecutive_failures = 0
         model = str(data.get("model") or self.budget.model)
         return LlmResponse(
             text=text, tokens_used=used, model=model,
@@ -109,10 +111,12 @@ class OpenAiCompatLlmAdapter:
                 status = int(getattr(resp, "status_code", 0))
         except Exception as exc:
             self.failed_calls += 1
+            self.consecutive_failures += 1
             self.last_error = f"{url} -> {exc}"
             raise
         if status >= 400 or status == 0:
             self.failed_calls += 1
+            self.consecutive_failures += 1
             det = str(getattr(resp, "text", "") or "")[:240].strip()
             self.last_error = f"HTTP {status} sur {url}" + (f" ({det})" if det else "")
             tail = f" : {det}" if det else ""

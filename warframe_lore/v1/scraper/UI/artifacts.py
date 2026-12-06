@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import hashlib
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from ...modalities.ingest import persist_run_modalities
 from ..graph.run_graph import write_run_graph
-from ..semantic.export import export_graphrag_bundle
-from ..semantic.pipeline import extract_docs_semantics
-from ..truth.export import export_truth_report
-from ..truth.pipeline import analyze_docs_truth
+from ..observability.progress import stop_requested
 from .exports.buckets import write_buckets
 from .exports.markdown import write_corpora
+from .runtime.artifact_ai import run_ai_artifact_passes
 from .runtime.artifact_formats import (
     raw_export_path as _raw_export_path,
 )
@@ -106,23 +105,23 @@ def emit_artifacts(
     if bool(kwargs.get("graph_enabled", True)):
         files.extend(write_run_graph(out_dir, universe, docs))
     graph_rag_cfg = kwargs.get("graph_rag_config")
-    graph_rag_on = bool(kwargs.get("graph_rag_enabled")) or (
-        isinstance(graph_rag_cfg, dict) and bool(graph_rag_cfg.get("enabled"))
-    )
-    if graph_rag_on:
-        bundle = extract_docs_semantics(
-            docs, str(universe.get("id", "")), llm_budget=graph_rag_cfg
-        )
-        files.extend(export_graphrag_bundle(out_dir / "graphrag", universe, bundle))
     fc_cfg = kwargs.get("fact_check_config")
-    if bool(kwargs.get("fact_check_enabled")) or (
-        isinstance(fc_cfg, dict) and bool(fc_cfg.get("enabled"))
-    ):
-        report = analyze_docs_truth(
-            docs, list(kwargs.get("sources") or []),
-            str(universe.get("id", "")), llm_budget=fc_cfg,
+    control = kwargs.get("control")
+    should_stop = kwargs.get("should_stop")
+    if should_stop is None and control is not None:
+        should_stop = partial(stop_requested, {}, control)
+    files.extend(
+        run_ai_artifact_passes(
+            out_dir, universe, docs,
+            sources=kwargs.get("sources"),
+            reporter=reporter,
+            should_stop=should_stop,
+            graph_rag_config=graph_rag_cfg,
+            graph_rag_enabled=bool(kwargs.get("graph_rag_enabled")),
+            fact_check_config=fc_cfg,
+            fact_check_enabled=bool(kwargs.get("fact_check_enabled")),
         )
-        files.extend(export_truth_report(out_dir / "truth", universe, report))
+    )
     manifest = _manifest(out_dir, universe, docs, files)
     _write_json(out_dir / "manifest.json", manifest)
     return manifest

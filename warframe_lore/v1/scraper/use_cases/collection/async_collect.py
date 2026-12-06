@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any, cast
 
-from ..observability.progress import current_reporter
-from .collect_source import collect_source
-from .pending_children_store import (
+from ...observability.progress import current_reporter
+from ..pending_children_store import (
     MAX_PENDING_CHILDREN_PER_SOURCE,
     cap_and_dedupe_pending,
 )
+from .collect_source import collect_source
 from .retry_collect import retry_collect as _retry_collect
 from .scheduler_helpers import host_key, new_deadline, rate_wait, store_updates
 

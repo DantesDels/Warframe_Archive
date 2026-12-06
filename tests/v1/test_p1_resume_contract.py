@@ -59,7 +59,9 @@ class ResumeTests(unittest.TestCase):
             calls: list[str] = []
 
             import sys
-            mod = sys.modules["warframe_lore.v1.scraper.use_cases.async_collect"]
+            mod = sys.modules[
+                "warframe_lore.v1.scraper.use_cases.collection.async_collect"
+            ]
             old = mod.collect_source
 
             def fake_collect(source, _uid, _client, _limits, _state):

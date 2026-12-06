@@ -6,13 +6,13 @@ import hashlib
 import time
 from typing import Any, cast
 
-from ..collect.adapters import collect_pages
-from ..collect.language import detect_language
-from ..collect.wikitext import normalize_sections
-from ..observability.progress import current_reporter
-from ..ports.outbound.sources import CollectedPage
-from .pipeline.base import PipelineContext, PipelineItem
-from .pipeline.default import default_pipeline
+from ...collect.adapters import collect_pages
+from ...collect.language import detect_language
+from ...collect.wikitext import normalize_sections
+from ...observability.progress import current_reporter
+from ...ports.outbound.sources import CollectedPage
+from ..pipeline.base import PipelineContext, PipelineItem
+from ..pipeline.default import default_pipeline
 
 MAX_TEXT = 200_000
 

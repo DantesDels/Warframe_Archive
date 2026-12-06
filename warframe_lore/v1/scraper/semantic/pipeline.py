@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from ..capabilities.models import LlmBudget, UniverseCapabilities
 from ..ports.outbound.llm import LlmPort
-from ..UI.runtime.rag_chunks import iter_doc_chunks
 from .aliases import resolve_aliases
-from .llm_extract import enrich_chunk_with_llm
+from .doc_extract import extract_doc_entities
 from .models import Entity, Mention, Relation, SemanticBundle
 from .noise import prune_corpus_entities
-from .rules import doc_taxonomy, extract_chunk_rules
-from .runtime_helpers import can_call_llm, hydrate_doc, resolve_llm_adapter
+from .runtime_helpers import hydrate_doc, resolve_llm_adapter
 
 
 def extract_docs_semantics(
@@ -25,6 +24,8 @@ def extract_docs_semantics(
     llm_budget: LlmBudget | dict[str, Any] | None = None,
     llm_adapter: LlmPort | None = None,
     max_docs: int = 500,
+    should_stop: Callable[[], bool] | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> SemanticBundle:
     """Extract entities, typed relations and chunk provenance from documents."""
     adapter = resolve_llm_adapter(llm_budget, llm_adapter)
@@ -34,45 +35,29 @@ def extract_docs_semantics(
     tax_counts: Counter[str] = Counter()
     chunk_count = 0
     selected = docs[:max_docs]
+    processed = 0
 
     for doc in selected:
+        if should_stop is not None and should_stop():
+            break
         hydrated = hydrate_doc(doc, blob_root)
-        doc_id = str(hydrated.get("id") or "doc")
-        url = str(hydrated.get("url") or "")
-        title = str(hydrated.get("title") or "")
-        for idx, (chunk, section) in enumerate(iter_doc_chunks(hydrated)):
-            if not chunk.strip():
-                continue
-            chunk_count += 1
-            chunk_id = f"{doc_id}::{idx}"
-            tax = doc_taxonomy(hydrated, section)
-            tax_counts.update(tax)
-            ents, rels, mens = extract_chunk_rules(
-                chunk,
-                doc_id=doc_id,
-                chunk_id=chunk_id,
-                url=url,
-                doc_title=title if idx == 0 else "",
-                taxonomy=tax,
-            )
-            all_ents.extend(ents)
-            all_rels.extend(rels)
-            all_mens.extend(mens)
-            if adapter is not None and can_call_llm(adapter):
-                l_ents, l_rels, l_mens = enrich_chunk_with_llm(
-                    adapter, chunk, doc_id=doc_id, chunk_id=chunk_id,
-                    url=url, taxonomy=tax,
-                )
-                all_ents.extend(l_ents)
-                all_rels.extend(l_rels)
-                all_mens.extend(l_mens)
+        ents, rels, mens, n_chunks = extract_doc_entities(
+            hydrated, adapter, tax_counts
+        )
+        all_ents.extend(ents)
+        all_rels.extend(rels)
+        all_mens.extend(mens)
+        chunk_count += n_chunks
+        processed += 1
+        if on_progress is not None:
+            on_progress(processed, len(selected))
 
     entities, relations, mentions = resolve_aliases(all_ents, all_rels, all_mens)
     entities, relations, mentions = prune_corpus_entities(
         entities, relations, mentions, len(selected)
     )
     stats = {
-        "document_count": len(selected),
+        "document_count": processed,
         "chunk_count": chunk_count,
         "entity_count": len(entities),
         "relation_count": len(relations),

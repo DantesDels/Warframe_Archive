@@ -6,7 +6,9 @@ import asyncio
 import unittest
 from typing import Any, cast
 
-from warframe_lore.v1.scraper.use_cases.async_collect import collect_sources_async
+from warframe_lore.v1.scraper.use_cases.collection.async_collect import (
+    collect_sources_async,
+)
 from warframe_lore.v1.scraper.use_cases.run_controls import RunControl
 
 
@@ -38,7 +40,7 @@ class AsyncSchedulerTests(unittest.TestCase):
         ]
         checkpoints: list[str] = []
 
-        import warframe_lore.v1.scraper.use_cases.async_collect as mod
+        import warframe_lore.v1.scraper.use_cases.collection.async_collect as mod
         old = mod.collect_source
 
         def fake_collect(source, _uid, _client, limits, _state):
@@ -78,7 +80,7 @@ class AsyncSchedulerTests(unittest.TestCase):
     def test_retries_then_succeeds(self):
         ctx = _Ctx()
         calls = {"n": 0}
-        import warframe_lore.v1.scraper.use_cases.async_collect as mod
+        import warframe_lore.v1.scraper.use_cases.collection.async_collect as mod
         old = mod.collect_source
 
         def flaky(source, _uid, _client, limits, _state):

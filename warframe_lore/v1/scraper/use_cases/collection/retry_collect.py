@@ -6,8 +6,8 @@ import asyncio
 from collections.abc import Callable
 from typing import Any, cast
 
-from ..observability.deadline import SourceDeadline
-from ..observability.progress import current_reporter
+from ...observability.deadline import SourceDeadline
+from ...observability.progress import current_reporter
 from .collect_source import collect_source
 from .scheduler_helpers import retry_delay
 

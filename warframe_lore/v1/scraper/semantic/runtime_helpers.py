@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ..adapters.outbound.llm.openai_compat import OpenAiCompatLlmAdapter
 from ..capabilities.models import LlmBudget, UniverseCapabilities
 from ..ports.outbound.llm import LlmPort
+
+# Extraction/verification calls are short (<=512 output tokens): a 60s read cap
+# keeps cooperative cancellation responsive when a local endpoint stalls.
+_EXTRACTION_TIMEOUT = (5.0, 60.0)
+# Stop LLM enrichment after this many consecutive endpoint failures so a dead
+# or hung server cannot turn a per-chunk loop into an unbounded retry storm.
+_MAX_CONSECUTIVE_FAILURES = 3
 
 
 def hydrate_doc(doc: dict[str, Any], blob_root: Path | None) -> dict[str, Any]:
@@ -44,15 +52,20 @@ def resolve_llm_adapter(
         return None
     if not cfg.enabled or not cfg.model.strip():
         return None
-    return OpenAiCompatLlmAdapter(cfg)
+    return OpenAiCompatLlmAdapter(cfg, timeout=_EXTRACTION_TIMEOUT)
 
 
 def can_call_llm(adapter: LlmPort) -> bool:
-    """Return True when the adapter still has remaining call and token budget."""
-    rem_calls = getattr(adapter, "remaining_calls", None)
-    rem_tokens = getattr(adapter, "remaining_tokens", None)
-    if callable(rem_calls) and rem_calls() <= 0:
+    """Return True when the adapter still has budget and a responsive endpoint."""
+    rem_calls = cast(
+        Callable[[], int] | None, getattr(adapter, "remaining_calls", None)
+    )
+    rem_tokens = cast(
+        Callable[[], int] | None, getattr(adapter, "remaining_tokens", None)
+    )
+    if rem_calls is not None and rem_calls() <= 0:
         return False
-    if callable(rem_tokens) and rem_tokens() <= 0:
+    if rem_tokens is not None and rem_tokens() <= 0:
         return False
-    return True
+    failures = int(getattr(adapter, "consecutive_failures", 0) or 0)
+    return failures < _MAX_CONSECUTIVE_FAILURES

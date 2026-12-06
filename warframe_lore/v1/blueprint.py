@@ -1,12 +1,8 @@
-"""Declarative blueprint shared by the downstream pipeline stages.
-
-The blueprint is the single source of truth for the target structure:
-entity types, relation types, note sections, rendering styles and vault
-layout. No universe-specific constant may live in the business code.
-"""
+"""Declarative blueprint shared by the downstream pipeline stages."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,11 +12,23 @@ from .scraper.json_collection.config_loader import parse_config_text
 
 @dataclass(slots=True)
 class EntityTypeSpec:
-    """One declared entity type with its vault folder and display label."""
+    """One declared entity type with vault folder, label and exclusion rules."""
 
     id: str
     label: str
     folder: str
+    exclude_categories: tuple[str, ...] = ()
+    exclude_name_patterns: tuple[str, ...] = ()
+    reclassify_excluded_to: str = ""
+
+    def is_excluded(self, name: str, category: str = "") -> bool:
+        """Return True if ``name`` or ``category`` matches an exclusion rule."""
+        cat_low = category.lower()
+        if cat_low and any(tok in cat_low for tok in self.exclude_categories):
+            return True
+        return any(
+            re.search(pat, name, re.IGNORECASE) for pat in self.exclude_name_patterns
+        )
 
 
 @dataclass(slots=True)
@@ -59,6 +67,12 @@ def _require_mapping(raw: Any, key: str) -> dict[str, Any]:
     return value
 
 
+def _str_tuple(val: Any) -> tuple[str, ...]:
+    if isinstance(val, (list, tuple)):
+        return tuple(str(x).strip().lower() for x in val if str(x).strip())
+    return ()
+
+
 def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
     """Build a typed Blueprint, rejecting any incomplete declaration."""
     entity_types: dict[str, EntityTypeSpec] = {}
@@ -66,8 +80,16 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
         valid = isinstance(spec, dict) and spec.get("folder") and spec.get("label")
         if not valid:
             raise ValueError(f"entity type {type_id!r} needs label and folder")
+        pats = spec.get("exclude_name_patterns") or []
         entity_types[str(type_id)] = EntityTypeSpec(
-            id=str(type_id), label=str(spec["label"]), folder=str(spec["folder"])
+            id=str(type_id),
+            label=str(spec["label"]),
+            folder=str(spec["folder"]),
+            exclude_categories=_str_tuple(spec.get("exclude_categories")),
+            exclude_name_patterns=tuple(
+                str(p) for p in pats if isinstance(pats, list) and str(p).strip()
+            ),
+            reclassify_excluded_to=str(spec.get("reclassify_excluded_to") or ""),
         )
     relation_types: dict[str, RelationTypeSpec] = {}
     for type_id, spec in _require_mapping(raw, "relation_types").items():
@@ -82,8 +104,7 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
         if not isinstance(titles, dict) or not titles:
             raise ValueError(f"sections.{level} must map roles to titles")
         sections[str(level)] = {str(k): str(v) for k, v in titles.items()}
-    styles = raw.get("styles")
-    vault = raw.get("vault")
+    styles, vault = raw.get("styles"), raw.get("vault")
     if not isinstance(styles, dict) or not isinstance(vault, dict):
         raise ValueError("blueprint.styles and blueprint.vault must be mappings")
     for key in ("arcs_folder", "macro_note", "root_index"):
@@ -101,18 +122,19 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
 
 def load_blueprint(path: Path | str) -> Blueprint:
     """Load a blueprint from a YAML or JSON file on disk."""
-    file_path = Path(path)
-    raw = parse_config_text(file_path.read_text(encoding="utf-8"))
+    raw = parse_config_text(Path(path).read_text(encoding="utf-8"))
     return blueprint_from_dict(raw)
 
 
 def load_default_blueprint(custom_path: Path | str | None = None) -> Blueprint:
     """Load a custom blueprint, ``configs/blueprint.default.yaml``, or fallback."""
-    if custom_path is not None and Path(custom_path).is_file():
-        return load_blueprint(custom_path)
-    default_yaml = (
-        Path(__file__).resolve().parent / "configs" / "blueprint.default.yaml"
-    )
+    cfg_root = Path(__file__).resolve().parent / "configs"
+    if custom_path is not None:
+        cand = Path(custom_path)
+        for probe in (cand, cfg_root / cand):
+            if probe.is_file():
+                return load_blueprint(probe)
+    default_yaml = cfg_root / "blueprint.default.yaml"
     if default_yaml.is_file():
         return load_blueprint(default_yaml)
     from .default_blueprint import DEFAULT_BLUEPRINT_RAW

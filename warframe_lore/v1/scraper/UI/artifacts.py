@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ...modalities.ingest import persist_run_modalities
 from ..graph.run_graph import write_run_graph
 from ..semantic.export import export_graphrag_bundle
 from ..semantic.pipeline import extract_docs_semantics
@@ -93,6 +94,9 @@ def emit_artifacts(
         files.extend(write_corpora(out_dir, universe, docs, generated_at))
     if rag_coupling:
         files.append(_write_chunks(out_dir / "chunks.jsonl", universe, docs))
+        files.extend(
+            persist_run_modalities(out_dir, docs, kwargs.get("sources"))
+        )
         files.append(
             _write_vector_adapter(out_dir / "vectors.sqlite.json", universe, docs)
         )

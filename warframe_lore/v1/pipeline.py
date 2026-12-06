@@ -10,6 +10,7 @@ from .blueprint import load_default_blueprint
 from .graph_engine.engine import GraphEngine
 from .graph_engine.graph import KnowledgeGraph
 from .graph_engine.json_store import JsonGraphStore
+from .modalities.archive_store import RawArchiveStore
 from .pipeline_stage1 import prepare_universe_sources, run_stage1_collection
 from .scraper.adapters.outbound.http.client import HttpClientAdapter
 from .scraper.adapters.outbound.llm.openai_compat import (
@@ -19,6 +20,7 @@ from .scraper.adapters.outbound.llm.openai_compat import (
 from .scraper.collect.cache import FetchCache
 from .scraper.ports.outbound.llm import LlmPort
 from .scraper.UI.workspace import WorkshopWorkspace
+from .synthesizer.grimoire.compiler import GrimoireCompiler
 from .synthesizer.synthesizer import ObsidianSynthesizer, SynthesisReport
 from .synthesizer.vault import ObsidianVaultExporter
 
@@ -38,6 +40,9 @@ class UniversalPipelineRequest:
     max_depth: int = 2
     batch_size: int = 4
     hybrid_prose: bool = True
+    depth_mode: str = "fast_batch"
+    narrator_persona: str = ""
+    mega_grimoire_path: Path | None = None
     llm_endpoint: str = "http://127.0.0.1:8080/v1"
     llm_model: str = "default"
     llm_api_key: str = ""
@@ -55,6 +60,7 @@ class UniversalPipelineResult:
     collected_documents: int
     graph: KnowledgeGraph
     synthesis: SynthesisReport
+    mega_grimoire_path: Path | None = None
 
 
 def run_universal_pipeline(
@@ -72,22 +78,16 @@ def run_universal_pipeline(
         None,
     ) or ws.create(req.universe_name)
     uid = str(uni["id"])
-    client = http_client or HttpClientAdapter(
-        cache=FetchCache(req.work_dir / "cache")
-    )
+    client = http_client or HttpClientAdapter(cache=FetchCache(req.work_dir / "cache"))
     prepare_universe_sources(
         ws, uni, req.seed_urls, req.auto_discover, req.allowed_languages, client
     )
     export_dir, doc_count = run_stage1_collection(
-        ws,
-        uni,
-        req.work_dir,
-        req.allowed_languages,
-        req.max_pages_per_source,
-        req.max_depth,
-        client,
+        ws, uni, req.work_dir, req.allowed_languages,
+        req.max_pages_per_source, req.max_depth, client,
     )
     blueprint = load_default_blueprint(req.blueprint_path)
+    archive = RawArchiveStore.load_or_build(export_dir)
     llm_port = llm or _build_llm(req)
     store_dir = req.work_dir / "graph_store" / uid
     graph = GraphEngine(
@@ -95,8 +95,21 @@ def run_universal_pipeline(
     ).run(export_dir)
     synth_llm = llm_port if req.hybrid_prose else None
     report = ObsidianSynthesizer(
-        blueprint, ObsidianVaultExporter(req.vault_dir), llm=synth_llm
+        blueprint,
+        ObsidianVaultExporter(req.vault_dir),
+        llm=synth_llm,
+        depth_mode=req.depth_mode,
+        archive_store=archive,
+        narrator_persona=req.narrator_persona,
     ).synthesize(graph)
+    grimoire: Path | None = None
+    if req.mega_grimoire_path is not None:
+        grimoire = GrimoireCompiler(blueprint).compile_vault(
+            req.vault_dir,
+            req.mega_grimoire_path,
+            universe_name=req.universe_name,
+            narrator_persona=req.narrator_persona,
+        )
     return UniversalPipelineResult(
         export_dir=export_dir,
         store_dir=store_dir,
@@ -104,6 +117,7 @@ def run_universal_pipeline(
         collected_documents=doc_count,
         graph=graph,
         synthesis=report,
+        mega_grimoire_path=grimoire,
     )
 
 

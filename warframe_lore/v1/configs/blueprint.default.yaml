@@ -14,6 +14,19 @@ entity_types:
   character:
     label: "Personnages"
     folder: "03_Personnages"
+    exclude_categories:
+      - "weapons"
+      - "armor"
+      - "equipment"
+      - "cosmetics"
+      - "mods"
+      - "items"
+      - "vehicles"
+      - "playable classes"
+    exclude_name_patterns:
+      - '\b(?:Prime|MK1|Vandal|Wraith|Prisma|Dex)\b'
+      - '\b(?:Rifle|Shotgun|Pistol|Launcher|Sword|Dagger|Blueprint|Chassis|Neuroptics|Systems|Skin|Helmet|Mod|Relic)\b'
+    reclassify_excluded_to: "concept"
   faction:
     label: "Factions"
     folder: "04_Factions"

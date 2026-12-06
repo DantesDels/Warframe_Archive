@@ -29,6 +29,7 @@ from ..views.data.ai_pipeline import (
 )
 from ..views.data.ai_synthesis_form import (
     append_status_and_buttons,
+    extract_form_kwargs,
     populate_ai_synthesis_form,
 )
 
@@ -45,6 +46,8 @@ class AiSynthesisDialog(QDialog):
     max_tokens_spin: QSpinBox
     batch_spin: QSpinBox
     hybrid_prose_check: QCheckBox
+    depth_mode_combo: QComboBox
+    narrator_input: QLineEdit
     blueprint_input: QLineEdit
     bp_btn: QPushButton
     status_label: QLabel
@@ -126,17 +129,10 @@ class AiSynthesisDialog(QDialog):
                 return self._set_status(str(exc), error=True)
         if not ep or not model:
             return self._set_status("Endpoint et modèle IA requis.", error=True)
-        bp = self.blueprint_input.text().strip()
-        self.result_config = AiSynthesisConfig(
-            endpoint=ep,
-            model=model,
-            api_key=key,
-            max_calls=self.max_calls_spin.value(),
-            max_tokens=self.max_tokens_spin.value(),
-            batch_size=self.batch_spin.value(),
-            hybrid_prose=self.hybrid_prose_check.isChecked(),
-            blueprint_path=Path(bp) if bp else None,
-        )
+        kw = extract_form_kwargs(self, ep, model, key)
+        if kw["blueprint_path"]:
+            kw["blueprint_path"] = Path(str(kw["blueprint_path"]))
+        self.result_config = AiSynthesisConfig(**kw)
         self.accept()
 
     def _set_status(self, message: str, *, error: bool) -> None:

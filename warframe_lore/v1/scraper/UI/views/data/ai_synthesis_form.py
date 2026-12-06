@@ -54,14 +54,25 @@ def populate_ai_synthesis_form(
     dlg.max_tokens_spin.setValue(toks)
 
     dlg.batch_spin = QSpinBox()
-    dlg.batch_spin.setRange(1, 20)
-    dlg.batch_spin.setValue(max(1, int(cfg.get("batch_size", 6) or 6)))
+    dlg.batch_spin.setRange(1, 30)
+    dlg.batch_spin.setValue(max(1, int(cfg.get("batch_size", 12) or 12)))
 
     dlg.hybrid_prose_check = QCheckBox(
-        "Rédaction narrative IA par fiche (cocher pour la passe finale)"
+        "Rédaction encyclopédique IA activée"
     )
     dlg.hybrid_prose_check.setObjectName("AiHybridProseCheck")
-    dlg.hybrid_prose_check.setChecked(bool(cfg.get("hybrid_prose", False)))
+    dlg.hybrid_prose_check.setChecked(bool(cfg.get("hybrid_prose", True)))
+
+    dlg.depth_mode_combo = QComboBox()
+    dlg.depth_mode_combo.setObjectName("AiDepthModeCombo")
+    dlg.depth_mode_combo.addItem("Rapide par lots (fast_batch)", "fast_batch")
+    dlg.depth_mode_combo.addItem("Grimoire profond RAG (deep_rag)", "deep_rag")
+    saved_depth = str(cfg.get("depth_mode") or "fast_batch")
+    dlg.depth_mode_combo.setCurrentIndex(1 if saved_depth == "deep_rag" else 0)
+
+    dlg.narrator_input = QLineEdit(str(cfg.get("narrator_persona") or ""))
+    dlg.narrator_input.setObjectName("AiNarratorInput")
+    dlg.narrator_input.setPlaceholderText("Optionnel : persona narrateur du Grimoire")
 
     dlg.blueprint_input = QLineEdit()
     dlg.blueprint_input.setObjectName("AiBlueprintInput")
@@ -78,9 +89,30 @@ def populate_ai_synthesis_form(
         ("Tokens max :", dlg.max_tokens_spin),
         ("Chunks / appel :", dlg.batch_spin),
         ("Mode rédaction :", dlg.hybrid_prose_check),
+        ("Profondeur :", dlg.depth_mode_combo),
+        ("Persona narrateur :", dlg.narrator_input),
         ("Blueprint YAML :", bp_row),
     ):
         form.addRow(lbl, item)
+
+
+def extract_form_kwargs(
+    dlg: Any, endpoint: str, model: str, api_key: str
+) -> dict[str, Any]:
+    """Read validated widget values into ``AiSynthesisConfig`` keyword arguments."""
+    bp = dlg.blueprint_input.text().strip()
+    return {
+        "endpoint": endpoint,
+        "model": model,
+        "api_key": api_key,
+        "max_calls": dlg.max_calls_spin.value(),
+        "max_tokens": dlg.max_tokens_spin.value(),
+        "batch_size": dlg.batch_spin.value(),
+        "hybrid_prose": dlg.hybrid_prose_check.isChecked(),
+        "depth_mode": str(dlg.depth_mode_combo.currentData() or "fast_batch"),
+        "narrator_persona": dlg.narrator_input.text().strip(),
+        "blueprint_path": bp or None,
+    }
 
 
 def append_status_and_buttons(dlg: Any, layout: QVBoxLayout) -> QDialogButtonBox:

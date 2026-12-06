@@ -1,0 +1,28 @@
+# Declarative Universe Manifest example (100% generic, zero hardcoded lore).
+universe:
+  name: "Aethelgard"
+  narrator_persona: "Narrateur omniscient, ton chronique encyclopédique, français."
+  blueprint: "blueprints/encyclopedia_7_books.yaml"
+
+sources:
+  - type: "official_site"
+    url: "https://aethelgard.example.org/lore"
+    modalities: ["narrative_article", "media_feed"]
+    crawl_depth: 2
+  - type: "mediawiki"
+    url: "https://wiki.aethelgard.example.org"
+    modalities: ["narrative_article", "primary_archive"]
+  - type: "github_directory"
+    repo: "aethelgard-community/dialogue-archive"
+    path: "data"
+    ref: "main"
+    pattern: "*.dialogue.json"
+    modality: "dialogue_graph"
+    dict_lookup:
+      en: "https://aethelgard.example.org/dicts/en.json"
+      fr: "https://aethelgard.example.org/dicts/fr.json"
+
+output:
+  obsidian_vault: "out/aethelgard_vault"
+  mega_grimoire: "out/Aethelgard_Grimoire_Complet.md"
+  depth_mode: "deep_rag"

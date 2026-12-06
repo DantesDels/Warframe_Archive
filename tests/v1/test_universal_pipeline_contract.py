@@ -1007,3 +1007,167 @@ def test_llama_server_qwen3_quirks_loopback_fallback_and_total_failure(
         run_dir, stop_event=stopped
     )
     assert len(partial.entities) == 0
+
+
+def test_triage_pipe_extraction_chunk_disambiguation_and_batched_prose(
+    tmp_path: Path,
+) -> None:
+    """Verify universal corpus triage, pipe E|/R| parser, and batched Stage-3 prose."""
+    from warframe_lore.v1.blueprint import load_default_blueprint
+    from warframe_lore.v1.graph_engine.documents import SourceChunk, load_chunks
+    from warframe_lore.v1.graph_engine.engine import GraphEngine
+    from warframe_lore.v1.graph_engine.json_store import JsonGraphStore
+    from warframe_lore.v1.graph_engine.parsing import parse_extraction
+    from warframe_lore.v1.graph_engine.triage import triage_and_compact_chunks
+    from warframe_lore.v1.scraper.ports.outbound.llm import LlmResponse
+    from warframe_lore.v1.synthesizer.domains.llm_writer import (
+        build_narrative_context,
+        prefetch_batched_narratives,
+    )
+
+    # 1. Duplicate legacy chunk_ids across distinct URLs are disambiguated on load
+    dup_run = tmp_path / "dup_run"
+    dup_run.mkdir()
+    lines = [
+        {
+            "chunk_id": "doc-cat::0",
+            "source_id": "s1",
+            "url": "https://wiki.example.org/w/Alpha",
+            "text": "Alpha founded the Solar Order during the Eclipse.",
+        },
+        {
+            "chunk_id": "doc-cat::0",
+            "source_id": "s1",
+            "url": "https://wiki.example.org/w/Beta",
+            "text": "Beta commanded the Lunar Fleet across the Outer Rim.",
+        },
+    ]
+    (dup_run / "chunks.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8"
+    )
+    loaded = load_chunks(dup_run)
+    assert len(loaded) == 2
+    assert loaded[0].chunk_id != loaded[1].chunk_id
+
+    # 2. Large corpus triage drops EULA/lockfile/drop-tables and deduplicates mirrors
+    bulk: list[SourceChunk] = [
+        SourceChunk(
+            chunk_id="noise-eula::0",
+            document_id="d-eula",
+            source_id="s-web",
+            url="https://example.org/en/eula",
+            text="End User License Agreement terms and conditions. " * 10,
+        ),
+        SourceChunk(
+            chunk_id="noise-drops::0",
+            document_id="d-drops",
+            source_id="s-web",
+            url="https://cdn.example.org/droptable.html",
+            text="\n".join(f"Item {i} 12.50% Rare" for i in range(15)),
+        ),
+        SourceChunk(
+            chunk_id="mirror-a::0",
+            document_id="d-ma",
+            source_id="s-w1",
+            url="https://wiki.example.org/w/Solar_Order",
+            text="The Solar Order is an ancient priesthood guarding the Vaults. " * 4,
+        ),
+        SourceChunk(
+            chunk_id="mirror-b::0",
+            document_id="d-mb",
+            source_id="s-w2",
+            url="https://example.fandom.com/wiki/Solar_Order",
+            text="The Solar Order is an ancient priesthood guarding the Vaults. " * 4,
+        ),
+    ]
+    for i in range(65):
+        bulk.append(
+            SourceChunk(
+                chunk_id=f"lore-{i}::0",
+                document_id=f"d-{i}",
+                source_id="s-w1",
+                url=f"https://wiki.example.org/w/Hero_{i}",
+                text=f"Hero {i} fought bravely during the Great Eclipse campaign. " * 4,
+            )
+        )
+    triaged = triage_and_compact_chunks(bulk)
+    kept_ids = {d.chunk_id for d in triaged.digests}
+    assert "noise-eula::0" not in kept_ids
+    assert "noise-drops::0" not in kept_ids
+    assert ("mirror-a::0" in kept_ids) ^ ("mirror-b::0" in kept_ids)
+    mirror_winner = "mirror-a::0" if "mirror-a::0" in kept_ids else "mirror-b::0"
+    assert set(triaged.represented_ids[mirror_winner]) == {"mirror-a::0", "mirror-b::0"}
+
+    # 3. Compact pipe E|/R| extraction + universal type/relation synonyms
+    bp = load_default_blueprint()
+    pipe_out = (
+        "E|Solar Empire|empire|Imperium|First Age|C0|"
+        "Ruled the inner worlds before the Collapse.|regime_type=Autocracy\n"
+        "E|Archon Solis|hero|Sunblade|First Age|C1|"
+        "Commanded the defense of the Citadel.|psychology=Stoic\n"
+        "R|Archon Solis|ENEMY_OF|Solar Empire|First Age|C1|Rebelled after the siege\n"
+        "R|C0|OPPOSES|Solar Empire|First Age|C0|Ignored invalid C0 endpoint\n"
+    )
+    batch = parse_extraction(pipe_out, bp, loaded)
+    by_name = {e.name: e for e in batch.entities}
+    assert by_name["Solar Empire"].entity_type == "polity"
+    assert by_name["Archon Solis"].entity_type == "character"
+    assert len(batch.relations) == 1
+    assert batch.relations[0].relation_type == "OPPOSES"
+    assert batch.relations[0].source_ids == [loaded[1].chunk_id]
+
+    # 4. Batched Stage-3 prose synthesis parses [N0]/[N1] tags in parallel
+    class _BatchProseMock:
+        def generate(self, req: LlmRequest) -> LlmResponse:
+            assert "[N0]" in req.prompt and "[N1]" in req.prompt
+            return LlmResponse(
+                text="[N0] Biographie encyclopédique d'Alpha.\n[N1] Histoire de Beta.",
+                tokens_used=40,
+                model="mock",
+            )
+
+    items = [
+        ("a.md", build_narrative_context("Alpha", "Personnages", ["Fondateur"])),
+        ("b.md", build_narrative_context("Beta", "Personnages", ["Amiral"])),
+    ]
+    prefetched = prefetch_batched_narratives(items, _BatchProseMock(), max_workers=2)
+    assert prefetched["a.md"] == "Biographie encyclopédique d'Alpha."
+    assert prefetched["b.md"] == "Histoire de Beta."
+
+    # 5. Large-corpus incremental GraphEngine run makes 0 LLM calls on second pass
+    big_run = tmp_path / "big_run"
+    big_run.mkdir()
+    (big_run / "chunks.jsonl").write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "chunk_id": c.chunk_id,
+                    "source_id": c.source_id,
+                    "url": c.url,
+                    "text": c.text,
+                }
+            )
+            for c in bulk
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    class _CountingPipeLlm:
+        calls = 0
+
+        def generate(self, _req: Any) -> LlmResponse:
+            self.calls += 1
+            return LlmResponse(
+                text="E|Solar Order|faction|-|First Age|C0|Guards the Vaults.|-\n",
+                tokens_used=20,
+                model="mock",
+            )
+
+    pipe_llm = _CountingPipeLlm()
+    big_store = JsonGraphStore(tmp_path / "big_store")
+    GraphEngine(bp, pipe_llm, big_store, batch_size=20).run(big_run)
+    first_pass_calls = pipe_llm.calls
+    assert first_pass_calls >= 1
+    GraphEngine(bp, pipe_llm, big_store, batch_size=20).run(big_run)
+    assert pipe_llm.calls == first_pass_calls

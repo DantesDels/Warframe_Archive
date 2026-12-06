@@ -1,8 +1,9 @@
-"""Deterministic post-generation wikilinking of entity mentions.
+"""Surgical deterministic post-generation wikilinking of entity mentions.
 
 Pure Python pass: mentions of entity names and aliases become
-``[[Official Name|Alias]]`` links. Frontmatter, Markdown headings, fenced
-code blocks, inline code and existing wikilinks are strictly preserved.
+``[[Official Name|Alias]]`` links while strictly protecting YAML frontmatter,
+Markdown headings, fenced code/Mermaid blocks, inline code, existing wikilinks,
+Markdown link URLs, raw URLs, technical slash-paths, and generic stopwords.
 """
 
 from __future__ import annotations
@@ -12,36 +13,127 @@ from collections.abc import Iterable
 
 from ..graph_engine.models import Entity
 
-_PROTECTED_RE = re.compile(r"(`[^`\n]*`|\[\[[^\]\n]*\]\])")
+_GENERIC_STOPWORDS: frozenset[str] = frozenset({
+    "act",
+    "age",
+    "agent",
+    "agents",
+    "ages",
+    "allies",
+    "ally",
+    "archive",
+    "archives",
+    "armor",
+    "boss",
+    "bosses",
+    "chapter",
+    "character",
+    "characters",
+    "class",
+    "concept",
+    "concepts",
+    "data",
+    "enemies",
+    "enemy",
+    "era",
+    "eras",
+    "event",
+    "events",
+    "faction",
+    "factions",
+    "group",
+    "groups",
+    "history",
+    "index",
+    "item",
+    "items",
+    "leader",
+    "leaders",
+    "location",
+    "locations",
+    "lore",
+    "member",
+    "members",
+    "mission",
+    "missions",
+    "mode",
+    "origin",
+    "part",
+    "quest",
+    "quests",
+    "rank",
+    "source",
+    "sources",
+    "syndicate",
+    "syndicates",
+    "system",
+    "systems",
+    "target",
+    "targets",
+    "type",
+    "unit",
+    "units",
+    "unknown",
+    "update",
+    "updates",
+    "war",
+    "wars",
+    "weapon",
+    "weapons",
+    "world",
+    "worlds",
+})
+
+_PROTECTED_RE = re.compile(
+    r"("
+    r"`[^`\n]*`"
+    r"|\[\[[^\]\n]*\]\]"
+    r"|\[[^\]\n]+\]\([^)\n]+\)"
+    r"|https?://[^\s)\]>]+"
+    r"|(?:[A-Za-z0-9_.-]+)?(?:/[A-Za-z0-9_.+-]+){2,}"
+    r"|(?:[A-Za-z]:)?(?:\\[A-Za-z0-9_.+-]+){2,}"
+    r")"
+)
+
+
+def _is_linkable_surface(surface: str) -> bool:
+    clean = surface.strip()
+    if len(clean) < 3 or "/" in clean or clean.startswith("<"):
+        return False
+    return clean.casefold() not in _GENERIC_STOPWORDS
 
 
 def _surface_map(entities: Iterable[Entity], self_name: str) -> dict[str, str]:
     surfaces: dict[str, str] = {}
+    self_low = self_name.casefold()
     for entity in entities:
-        if entity.name == self_name:
+        if entity.name.casefold() == self_low:
             continue
         for surface in [entity.name, *entity.aliases]:
-            if surface and surface.casefold() not in surfaces:
-                surfaces[surface.casefold()] = entity.name
+            if not _is_linkable_surface(surface):
+                continue
+            low = surface.casefold()
+            if low != self_low and low not in surfaces:
+                surfaces[low] = entity.name
     return surfaces
 
 
 def _link_line(line: str, pattern: re.Pattern[str], surfaces: dict[str, str]) -> str:
     def replace(match: re.Match[str]) -> str:
-        official = surfaces[match.group(0).casefold()]
-        if match.group(0).casefold() == official.casefold():
+        matched = match.group(0)
+        official = surfaces[matched.casefold()]
+        if matched.casefold() == official.casefold():
             return f"[[{official}]]"
-        return f"[[{official}|{match.group(0)}]]"
+        return f"[[{official}|{matched}]]"
 
     parts = _PROTECTED_RE.split(line)
-    for index, part in enumerate(parts):
-        if index % 2 == 0:
-            parts[index] = pattern.sub(replace, part)
+    for index in range(0, len(parts), 2):
+        parts[index] = pattern.sub(replace, parts[index])
     return "".join(parts)
 
 
 def autolink(text: str, entities: Iterable[Entity], self_name: str = "") -> str:
-    """Link every known entity mention outside protected Markdown zones."""
+    """Link known entity mentions outside protected zones and technical paths."""
     surfaces = _surface_map(entities, self_name)
     if not surfaces:
         return text
@@ -59,7 +151,7 @@ def autolink(text: str, entities: Iterable[Entity], self_name: str = "") -> str:
             if index > 0 and stripped == "---":
                 in_frontmatter = False
             continue
-        if stripped.startswith("```") or stripped.startswith("~~~"):
+        if stripped.startswith(("```", "~~~")):
             in_code_fence = not in_code_fence
             continue
         if in_code_fence or stripped.startswith("#"):

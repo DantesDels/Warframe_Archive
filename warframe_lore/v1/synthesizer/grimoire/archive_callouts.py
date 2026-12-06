@@ -1,0 +1,93 @@
+"""Deterministic injection of verbatim primary archives, media and dialogue trees."""
+
+from __future__ import annotations
+
+from ...modalities.archive_store import RawArchiveEntry
+from ...modalities.dialogue_models import DialogueConversation
+from ...modalities.retriever import RawArchiveRetriever
+from ..manifest import content_hash
+from .dialogue_mermaid import DialogueMermaidRenderer
+
+
+def render_enrichment_blocks(
+    names: list[str],
+    retriever: RawArchiveRetriever | None,
+    *,
+    max_archives: int = 3,
+    max_conversations: int = 4,
+) -> str:
+    """Build verbatim codex/media callouts and DialogueMermaid blocks for ``names``."""
+    if retriever is None or not names:
+        return ""
+    sections: list[str] = []
+    primaries = retriever.retrieve_entries(
+        names, modalities=("primary_archive",), top_k=max_archives
+    )
+    if primaries:
+        sections.extend(["## Archives primaires & Codex (verbatim)", ""])
+        for entry in primaries:
+            sections.extend([_format_callout("cite", entry), ""])
+
+    medias = retriever.retrieve_entries(names, modalities=("media_feed",), top_k=2)
+    if medias:
+        sections.extend(["## Dossiers & Médias officiels", ""])
+        for entry in medias:
+            sections.extend([_format_callout("info", entry, max_chars=2_400), ""])
+
+    convos: list[DialogueConversation] = retriever.retrieve_conversations(
+        names, max_conversations=max_conversations
+    )
+    if convos:
+        renderer = DialogueMermaidRenderer()
+        sections.extend(["## Dialogues & Embranchements", ""])
+        for convo in convos:
+            sections.extend([renderer.render_conversation_section(convo), ""])
+
+    return "\n".join(sections).strip()
+
+
+def inject_enrichment_blocks(
+    rendered: str, names: list[str], retriever: RawArchiveRetriever | None
+) -> str:
+    """Insert primary archive and dialogue blocks right above the Sources callout."""
+    enrichment = render_enrichment_blocks(names, retriever)
+    if not enrichment:
+        return rendered
+    pos = rendered.rfind("\n> [!cite]- ")
+    if pos >= 0:
+        return f"{rendered[:pos]}\n\n{enrichment}\n{rendered[pos:]}"
+    return f"{rendered.rstrip()}\n\n{enrichment}\n"
+
+
+def plan_digest_and_match(
+    base_h: str,
+    names: list[str],
+    depth_mode: str,
+    retriever: RawArchiveRetriever | None,
+    prev_h: str,
+) -> tuple[str, bool]:
+    """Compute archive-aware manifest digest and incremental match flag."""
+    enrich = render_enrichment_blocks(names, retriever)
+    digest = (
+        f"{base_h}:{content_hash({'d': depth_mode, 'e': enrich})[:12]}"
+        if (depth_mode != "fast_batch" or enrich)
+        else base_h
+    )
+    same = prev_h == digest or (
+        retriever is None
+        and depth_mode == "fast_batch"
+        and prev_h.startswith(f"{base_h}:")
+    )
+    return digest, same
+
+
+def _format_callout(
+    kind: str, entry: RawArchiveEntry, *, max_chars: int = 4_000
+) -> str:
+    src = f" ({entry.url})" if entry.url else ""
+    lines = [f"> [!{kind}]- {entry.title}{src}"]
+    snippet = entry.text.strip()[:max_chars]
+    lines.extend(f"> {ln}" if ln.strip() else ">" for ln in snippet.splitlines())
+    if len(entry.text.strip()) > max_chars:
+        lines.append("> *(… archive tronquée — texte intégral dans RawArchiveStore)*")
+    return "\n".join(lines)

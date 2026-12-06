@@ -26,6 +26,11 @@ def _parse_scalar(raw: str) -> Any:
     val = raw.strip()
     if not val or val in ("null", "~", "None"):
         return None
+    if val.startswith("[") and val.endswith("]"):
+        inner = val[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_scalar(part) for part in inner.split(",")]
     if (val.startswith('"') and val.endswith('"')) or (
         val.startswith("'") and val.endswith("'")
     ):
@@ -63,23 +68,40 @@ def _parse_simple_yaml(text: str) -> dict[str, Any]:
             stack.pop()
         parent = stack[-1][1]
         if content.startswith("- "):
-            item_val = _parse_scalar(content[2:])
-            if isinstance(parent, list):
-                parent.append(item_val)
+            body = content[2:].strip()
+            if ":" in body and not body.startswith(('"', "'")):
+                item_dict: dict[str, Any] = {}
+                if isinstance(parent, list):
+                    parent.append(item_dict)
+                stack.append((indent, item_dict))
+                _assign_kv(item_dict, body, indent + 2, idx, clean_lines, stack)
+            elif isinstance(parent, list):
+                parent.append(_parse_scalar(body))
             continue
-        key, _, rest = content.partition(":")
-        k = key.strip().strip("\"'")
-        v_str = rest.strip()
-        if not v_str:
-            next_is_list = (
-                idx + 1 < len(clean_lines)
-                and clean_lines[idx + 1][0] > indent
-                and clean_lines[idx + 1][1].startswith("- ")
-            )
-            container: Any = [] if next_is_list else {}
-            if isinstance(parent, dict):
-                parent[k] = container
-            stack.append((indent, container))
-        elif isinstance(parent, dict):
-            parent[k] = _parse_scalar(v_str)
+        if isinstance(parent, dict):
+            _assign_kv(parent, content, indent, idx, clean_lines, stack)
     return root
+
+
+def _assign_kv(
+    target: dict[str, Any],
+    content: str,
+    indent: int,
+    idx: int,
+    clean_lines: list[tuple[int, str]],
+    stack: list[tuple[int, Any]],
+) -> None:
+    key, _, rest = content.partition(":")
+    k = key.strip().strip("\"'")
+    v_str = rest.strip()
+    if not v_str:
+        next_is_list = (
+            idx + 1 < len(clean_lines)
+            and clean_lines[idx + 1][0] > indent
+            and clean_lines[idx + 1][1].startswith("- ")
+        )
+        container: Any = [] if next_is_list else {}
+        target[k] = container
+        stack.append((indent, container))
+    else:
+        target[k] = _parse_scalar(v_str)

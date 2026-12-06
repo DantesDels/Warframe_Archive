@@ -1,0 +1,49 @@
+universe:
+  name: "Warframe"
+  narrator_persona: "Narrateur omniscient et archiviste du Système Origine, ton chronique encyclopédique soutenu et immersif, français."
+  blueprint: "warframe_lore/v1/configs/blueprints/encyclopedia_7_books.yaml"
+
+sources:
+  - type: "official_site"
+    url: "https://www.warframe.com/en"
+    modalities: ["narrative_article", "media_feed"]
+    crawl_depth: 3
+  - type: "mediawiki"
+    url: "https://wiki.warframe.com"
+    modalities: ["narrative_article", "primary_archive"]
+  - type: "local_directory"
+    path: "out/kim_dm/data"
+    pattern: "*.dialogue.json"
+    modalities: ["dialogue_graph"]
+    dict_lookup:
+      fr: "out/kim_dm/dicts/fr.json"
+      en: "out/kim_dm/dicts/en.json"
+  - type: "local_directory"
+    path: "out"
+    pattern: "Lore_Fragments.json"
+    modalities: ["primary_archive"]
+  - type: "local_directory"
+    path: "out"
+    pattern: "Lore_Quetes_FR.json"
+    modalities: ["primary_archive"]
+  - type: "local_directory"
+    path: "out"
+    pattern: "Lore_Dialogues_Quotes_FR.json"
+    modalities: ["primary_archive"]
+  - type: "local_directory"
+    path: "out"
+    pattern: "Lore_Site_Officiel_FR.json"
+    modalities: ["media_feed"]
+  - type: "local_directory"
+    path: "out"
+    pattern: "Lore_Characters_FR.json"
+    modalities: ["narrative_article"]
+  - type: "local_directory"
+    path: "out"
+    pattern: "Lore_Univers_Histoire_FR.json"
+    modalities: ["narrative_article"]
+
+output:
+  obsidian_vault: "out/vault"
+  mega_grimoire: "out/Warframe_Grimoire_Complet.md"
+  depth_mode: "deep_rag"

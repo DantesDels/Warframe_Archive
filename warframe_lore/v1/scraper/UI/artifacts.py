@@ -88,10 +88,17 @@ def emit_artifacts(
             files.append(path)
         if reporter is not None:
             reporter.export(fmt.upper())
-    if bool(kwargs.get("write_heuristic_exports", False)):
+    control = kwargs.get("control")
+    should_stop = kwargs.get("should_stop")
+    if should_stop is None and control is not None:
+        should_stop = partial(stop_requested, {}, control)
+    cancelled = bool(should_stop and should_stop())
+    if bool(kwargs.get("write_heuristic_exports", False)) and not cancelled:
         files.extend(write_buckets(out_dir, docs, generated_at))
         files.extend(write_corpora(out_dir, universe, docs, generated_at))
-    if rag_coupling:
+    if rag_coupling and not cancelled:
+        if reporter is not None:
+            reporter.emit("export", "Indexation des chunks RAG...", percent=95)
         files.append(_write_chunks(out_dir / "chunks.jsonl", universe, docs))
         files.extend(
             persist_run_modalities(out_dir, docs, kwargs.get("sources"))
@@ -102,14 +109,10 @@ def emit_artifacts(
         parquet = _write_parquet(out_dir / "chunks.parquet", universe, docs)
         if parquet:
             files.append(parquet)
-    if bool(kwargs.get("graph_enabled", True)):
+    if bool(kwargs.get("graph_enabled", True)) and not (should_stop and should_stop()):
         files.extend(write_run_graph(out_dir, universe, docs))
     graph_rag_cfg = kwargs.get("graph_rag_config")
     fc_cfg = kwargs.get("fact_check_config")
-    control = kwargs.get("control")
-    should_stop = kwargs.get("should_stop")
-    if should_stop is None and control is not None:
-        should_stop = partial(stop_requested, {}, control)
     files.extend(
         run_ai_artifact_passes(
             out_dir, universe, docs,

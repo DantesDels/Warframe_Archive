@@ -42,7 +42,7 @@ def extract_docs_semantics(
             break
         hydrated = hydrate_doc(doc, blob_root)
         ents, rels, mens, n_chunks = extract_doc_entities(
-            hydrated, adapter, tax_counts
+            hydrated, adapter, tax_counts, should_stop=should_stop
         )
         all_ents.extend(ents)
         all_rels.extend(rels)

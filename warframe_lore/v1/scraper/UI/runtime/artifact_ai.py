@@ -34,7 +34,9 @@ def run_ai_artifact_passes(
     )
     if graph_rag_on:
         bundle = extract_docs_semantics(
-            docs, uid, llm_budget=graph_rag_config,
+            docs,
+            uid,
+            llm_budget=graph_rag_config,
             should_stop=should_stop,
             on_progress=_semantic_progress(reporter),
         )
@@ -42,11 +44,14 @@ def run_ai_artifact_passes(
     fact_check_on = fact_check_enabled or (
         isinstance(fact_check_config, dict) and bool(fact_check_config.get("enabled"))
     )
-    if fact_check_on:
+    if fact_check_on and not (should_stop is not None and should_stop()):
         if reporter is not None:
             reporter.emit("truth", "Analyse vérité et conflits...", percent=99)
         report = analyze_docs_truth(
-            docs, list(sources or []), uid, llm_budget=fact_check_config,
+            docs,
+            list(sources or []),
+            uid,
+            llm_budget=fact_check_config,
         )
         files.extend(export_truth_report(out_dir / "truth", universe, report))
     return files
@@ -55,15 +60,21 @@ def run_ai_artifact_passes(
 def _semantic_progress(
     reporter: ProgressReporter | None,
 ) -> Callable[[int, int], None] | None:
-    """Map per-document progress onto the 96-98% band between export and finish."""
+    """Map per-document progress onto the 96-98% band without flooding UI logs."""
     if reporter is None:
         return None
 
     def callback(done: int, total: int) -> None:
+        step = max(1, total // 20)
+        if done != 1 and done != total and done % step != 0:
+            return
         percent = 96 + int(2 * done / max(total, 1))
         reporter.emit(
-            "semantic", f"Analyse sémantique : {done}/{total} documents",
-            current=done, total=total, percent=percent,
+            "semantic",
+            f"Analyse sémantique : {done}/{total} documents",
+            current=done,
+            total=total,
+            percent=percent,
         )
 
     return callback

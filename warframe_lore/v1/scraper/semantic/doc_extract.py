@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 from ..ports.outbound.llm import LlmPort
@@ -12,13 +13,17 @@ from .models import Entity, Mention, Relation
 from .rules import doc_taxonomy, extract_chunk_rules
 from .runtime_helpers import can_call_llm
 
+_MAX_RULE_CHUNKS_PER_DOC = 64
+
 
 def extract_doc_entities(
     hydrated: dict[str, Any],
     adapter: LlmPort | None,
     tax_counts: Counter[str],
+    *,
+    should_stop: Callable[[], bool] | None = None,
 ) -> tuple[list[Entity], list[Relation], list[Mention], int]:
-    """Extract entities, relations and mentions from every chunk of one document."""
+    """Extract entities, relations and mentions from chunks of one document."""
     doc_id = str(hydrated.get("id") or "doc")
     url = str(hydrated.get("url") or "")
     title = str(hydrated.get("title") or "")
@@ -29,6 +34,8 @@ def extract_doc_entities(
     for idx, (chunk, section) in enumerate(iter_doc_chunks(hydrated)):
         if not chunk.strip():
             continue
+        if chunk_count >= _MAX_RULE_CHUNKS_PER_DOC:
+            break
         chunk_count += 1
         chunk_id = f"{doc_id}::{idx}"
         tax = doc_taxonomy(hydrated, section)
@@ -45,9 +52,15 @@ def extract_doc_entities(
         rels.extend(c_rels)
         mens.extend(c_mens)
         if adapter is not None and can_call_llm(adapter):
+            if should_stop is not None and should_stop():
+                break
             l_ents, l_rels, l_mens = enrich_chunk_with_llm(
-                adapter, chunk, doc_id=doc_id, chunk_id=chunk_id,
-                url=url, taxonomy=tax,
+                adapter,
+                chunk,
+                doc_id=doc_id,
+                chunk_id=chunk_id,
+                url=url,
+                taxonomy=tax,
             )
             ents.extend(l_ents)
             rels.extend(l_rels)

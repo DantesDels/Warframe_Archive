@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 from PySide6.QtWidgets import QMessageBox
@@ -91,12 +92,33 @@ def prepare_launch(app: Any) -> None:
             app, "Pré-exécution", "Sélectionnez d'abord un Univers."
         )
         return
-    candidates = cast(list[dict[str, Any]],
-        app.workspace.candidates_for(str(universe["id"])))
+    u_id = str(universe["id"])
+    candidates = cast(list[dict[str, Any]], app.workspace.candidates_for(u_id))
     active = [item for item in candidates if item.get("status") == "active"]
-    plan = open_preflight(
-        app, app.settings_store.load(), (universe["id"],), len(active)
+    base = app.settings_store.load()
+    caps = dict(app.workspace.capabilities_for(u_id) or {})
+    crawl = dict(caps.get("crawl") or {})
+    seeded = replace(
+        base,
+        max_pages_per_source=int(crawl.get("max_pages", base.max_pages_per_source)),
+        max_depth=int(crawl.get("max_depth", base.max_depth)),
+        same_host_only=bool(crawl.get("same_host_only", base.same_host_only)),
+        allowed_languages=tuple(
+            caps.get("allowed_languages") or base.allowed_languages
+        ),
     )
+    plan = open_preflight(app, seeded, (u_id,), len(active))
     if plan:
+        s = plan.settings
+        crawl.update(
+            {
+                "max_pages": s.max_pages_per_source,
+                "max_depth": s.max_depth,
+                "same_host_only": s.same_host_only,
+            }
+        )
+        caps["crawl"] = crawl
+        caps["allowed_languages"] = list(s.allowed_languages)
+        app.workspace.set_capabilities(u_id, caps)
         app.last_plan = plan
         app.start_execution(plan)

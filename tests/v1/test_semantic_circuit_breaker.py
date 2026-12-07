@@ -182,3 +182,127 @@ def test_emit_artifacts_semantic_progress_band(tmp_path: Path) -> None:
     )
     assert ("export", 95) in reporter.events
     assert ("semantic", 98) in reporter.events
+
+
+def test_cancel_propagates_through_collect_source_and_async_collect() -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from warframe_lore.v1.scraper.use_cases.collection.async_collect import (
+        collect_sources_async,
+    )
+    from warframe_lore.v1.scraper.use_cases.collection.collect_source import (
+        collect_source,
+    )
+
+    control = RunControl()
+    calls = {"n": 0}
+
+    class _CancellingClient:
+        def get(self, *_a: Any, **_k: Any) -> Any:
+            calls["n"] += 1
+            control.cancel()
+            raise InterruptedError("Exécution annulée par l'utilisateur.")
+
+    src = {"id": "s1", "location": "https://example.org/page", "kind": "website"}
+    with pytest.raises(InterruptedError):
+        collect_source(src, "u", _CancellingClient(), {"control": control}, {})
+
+    control2 = RunControl()
+    ctx = SimpleNamespace(
+        client=_CancellingClient(),
+        state={},
+        control=control2,
+    )
+    sources = [
+        {"id": f"s{i}", "location": f"https://example.org/{i}", "kind": "website"}
+        for i in range(12)
+    ]
+
+    def _cancel_on_first(*_a: Any, **_k: Any) -> Any:
+        control2.cancel()
+        raise InterruptedError("Exécution annulée par l'utilisateur.")
+
+    ctx.client.get = _cancel_on_first  # type: ignore[assignment]
+    _d, errs, _p, cancelled = asyncio.run(
+        collect_sources_async(
+            ctx,
+            sources,
+            "u",
+            {"max_concurrency": 2, "max_retries": 2, "control": control2},
+            resume_completed=set(),
+            checkpoint_cb=lambda *_a: None,
+            progress_cb=lambda *_a: None,
+        )
+    )
+    assert cancelled is True
+    assert errs == []
+
+
+def test_ui_pause_resume_cancel_buttons_and_heartbeat_freeze() -> None:
+    import os
+
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from warframe_lore.v1.scraper.UI.execution_panel import ExecutionPanel
+    from warframe_lore.v1.scraper.UI.runtime.worker_support import (
+        bind_execution_controls,
+    )
+
+    _qapp = QApplication.instance() or QApplication([])
+    panel = ExecutionPanel()
+    panel.set_state("running", "Collecte en cours")
+    aborted = {"closed": False}
+    events: list[str] = []
+    worker = SimpleNamespace(
+        control=RunControl(),
+        events=SimpleNamespace(emit=lambda name, **_kw: events.append(name)),
+        abort_network=lambda: aborted.__setitem__("closed", True),
+    )
+    app = SimpleNamespace(execution=panel)
+    bind_execution_controls(app, worker)
+
+    panel.pause_btn.click()
+    assert worker.control.is_paused() is True
+    assert panel.state == "paused"
+    before_logs = panel.logs.toPlainText()
+    panel._on_heartbeat()
+    panel._on_tick(42)
+    assert panel.logs.toPlainText() == before_logs
+    assert panel.elapsed_seconds == 0
+
+    panel.resume_btn.click()
+    assert worker.control.is_paused() is False
+    assert panel.state == "running"
+
+    panel.cancel_btn.click()
+    assert worker.control.is_cancelled() is True
+    assert aborted["closed"] is True
+    assert panel.cancel_btn.isEnabled() is False
+    assert events == ["run_paused", "run_resumed", "run_cancel_requested"]
+    panel.deleteLater()
+
+
+def test_merge_caps_bounds_zero_source_timeout_to_finite_budget() -> None:
+    from warframe_lore.v1.scraper.use_cases.universe_run_helpers import merge_caps
+
+    merged = merge_caps(
+        {"max_pages_per_source": 25},
+        {"crawl": {"max_pages": 25000, "source_timeout_seconds": 0}},
+    )
+    assert 120 <= float(merged["source_timeout_seconds"]) <= 600
+
+
+def test_semantic_rules_fast_on_large_corpus() -> None:
+    import time
+
+    docs = [_lore_doc(f"doc-{i}", repeat=40) for i in range(40)]
+    t0 = time.perf_counter()
+    bundle = extract_docs_semantics(docs, "u", llm_budget=None)
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 3.0
+    assert bundle.stats["document_count"] == 40
+    assert bundle.entities

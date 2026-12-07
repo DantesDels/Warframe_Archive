@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, cast
 
 from ...observability.deadline import DEFAULT_SOURCE_TIMEOUT, SourceDeadline
+from ..ports import UniverseRunContext
 
 
 def rate_wait(host: str, host_next: dict[str, float], delay: float) -> float:
@@ -52,3 +53,21 @@ def store_updates(
                 "hash": item["hash"],
                 "title": item["title"],
             }
+
+
+def sync_incremental_state(ctx: UniverseRunContext, uid: str) -> None:
+    """Prune stale incremental markers for URLs/wikis missing from workspace docs."""
+    u_state = cast(dict[str, Any], getattr(ctx, "state", None) or {}).get(uid)
+    if not isinstance(u_state, dict):
+        return
+    raw = getattr(getattr(ctx, "snapshot", None), "raw_data", None)
+    docs = raw.get("documents", []) if isinstance(raw, dict) else []
+    urls = {str(d.get("url", "")) for d in docs if str(d.get("universeId")) == uid}
+    for k in [k for k in u_state if k != "_connector_state" and k not in urls]:
+        u_state.pop(k, None)
+    mw = (u_state.get("_connector_state") or {}).get("mediawiki")
+    if isinstance(mw, dict):
+        for api_url in list(mw):
+            host = api_url.split("/api.php")[0].split("/w/api.php")[0].lower()
+            if not any(u.lower().startswith(host) for u in urls):
+                mw.pop(api_url, None)

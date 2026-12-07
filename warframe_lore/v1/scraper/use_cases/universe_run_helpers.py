@@ -10,7 +10,17 @@ from ..collect.language import (
     is_url_language_allowed,
     normalize_allowed_languages,
 )
+from .collection.scheduler_helpers import sync_incremental_state
 from .ports import UniverseRunContext
+
+__all__ = [
+    "active_sources",
+    "build_run",
+    "merge_caps",
+    "resume_completed",
+    "save_checkpoint",
+    "sync_incremental_state",
+]
 
 
 def active_sources(
@@ -45,7 +55,9 @@ def build_run(
         "approved": len(cast(list[Any], snap.sources_by_uid.get(uid, []))),
         "fetched": len(docs), "sorted": len(docs), "emitted": len(docs),
     }
-    sinks = [{"name": f.upper(), "count": len(docs), "status": "done"} for f in formats]
+    sinks = [
+        {"name": f.upper(), "count": len(docs), "status": "done"} for f in formats
+    ]
     return {
         "id": f"run-{uid}-{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}",
         "universeIds": [uid], "startedAt": now,
@@ -55,19 +67,16 @@ def build_run(
 
 
 def merge_caps(limits: dict[str, Any], caps: dict[str, Any]) -> dict[str, Any]:
-    crawl = cast(dict[str, Any], (caps or {}).get("crawl", {}) or {})
+    raw_c = cast(dict[str, Any], (caps or {}).get("crawl", {}) or {})
     merged: dict[str, Any] = {**limits, "capabilities": caps}
-    for key in ("max_pages", "max_depth", "same_host_only", "max_manifest_urls"):
-        if key in crawl:
-            merged["max_pages_per_source" if key == "max_pages" else key] = crawl[key]
     for key in (
+        "max_pages", "max_depth", "same_host_only", "max_manifest_urls",
         "per_host_concurrency", "max_concurrency", "per_host_delay",
-        "max_retries", "source_timeout_seconds", "topic_tags",
+        "max_retries", "source_timeout_seconds", "topic_tags", "mode",
     ):
-        if key in crawl:
-            merged[key] = crawl[key]
-    if "mode" in crawl:
-        merged["crawl_mode"] = crawl["mode"]
+        if key in raw_c:
+            k_map = {"max_pages": "max_pages_per_source", "mode": "crawl_mode"}
+            merged[k_map.get(key, key)] = raw_c[key]
     for opt_key in ("multimodal", "self_heal"):
         if opt_key in (caps or {}) and opt_key not in merged:
             merged[opt_key] = caps[opt_key]
@@ -75,8 +84,8 @@ def merge_caps(limits: dict[str, Any], caps: dict[str, Any]) -> dict[str, Any]:
         (caps or {}).get("allowed_languages") or merged.get("allowed_languages")
     )
     pages = int(merged.get("max_pages_per_source", 25) or 25)
-    if "source_timeout_seconds" not in merged and pages > 100:
-        merged["source_timeout_seconds"] = min(3600, max(300, int(pages * 1.5)))
+    if float(merged.get("source_timeout_seconds", 0) or 0) <= 0:
+        merged["source_timeout_seconds"] = min(600, max(120, int(pages * 0.5)))
     return merged
 
 
@@ -97,8 +106,8 @@ def resume_completed(
         return {str(item) for item in done}
     idx = int(p.get("last_source_index", 0) or 0)
     return {
-        str(s.get("id") or s.get("location") or pos)
-        for pos, s in enumerate(sources, start=1) if pos <= idx
+        str(s.get("id") or s.get("location") or i)
+        for i, s in enumerate(sources, start=1) if i <= idx
     }
 
 
@@ -108,25 +117,11 @@ def save_checkpoint(
     pending: list[dict[str, str]], status: str,
 ) -> None:
     if checkpoint and control:
-        control.checkpoint(checkpoint, {
-            "universe_id": uid, "completed_source_ids": sorted(done_ids),
-            "docs": len(docs), "errors": len(errors),
-            "pending_children": len(pending), "status": status,
-        })
-
-
-def sync_incremental_state(ctx: UniverseRunContext, uid: str) -> None:
-    """Prune stale incremental markers for URLs/wikis missing from workspace docs."""
-    u_state = cast(dict[str, Any], getattr(ctx, "state", None) or {}).get(uid)
-    if not isinstance(u_state, dict):
-        return
-    raw = getattr(getattr(ctx, "snapshot", None), "raw_data", None)
-    docs = raw.get("documents", []) if isinstance(raw, dict) else []
-    urls = {str(d.get("url", "")) for d in docs if str(d.get("universeId")) == uid}
-    for k in [k for k in u_state if k != "_connector_state" and k not in urls]:
-        u_state.pop(k, None)
-    mw = (u_state.get("_connector_state") or {}).get("mediawiki")
-    for api_url in list(mw) if isinstance(mw, dict) else ():
-        host = api_url.split("/api.php")[0].split("/w/api.php")[0].lower()
-        if not any(u.lower().startswith(host) for u in urls):
-            mw.pop(api_url, None)
+        control.checkpoint(
+            checkpoint,
+            {
+                "universe_id": uid, "completed_source_ids": sorted(done_ids),
+                "docs": len(docs), "errors": len(errors),
+                "pending_children": len(pending), "status": status,
+            },
+        )

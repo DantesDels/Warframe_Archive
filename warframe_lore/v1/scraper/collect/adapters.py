@@ -114,5 +114,7 @@ def _collect_child(url: str, ctx: ConnectorContext) -> list[CollectedPage]:
     try:
         child_ctx = ConnectorContext(client=ctx.client, limits=limits)
         return _REGISTRY.resolve(source, child_ctx).collect(source, child_ctx)
+    except InterruptedError:
+        raise
     except Exception:
         return []

@@ -41,24 +41,15 @@ class HttpClientAdapter:
         reporter: ProgressReporter | None = None,
         control: Any | None = None,
     ) -> None:
-        self.timeout = timeout
+        self.timeout, self.control = timeout, control
         self.reporter = reporter or ProgressReporter()
-        self.control = control
-        self.max_retries = max_retries
-        self.backoff = backoff
-        self.min_sleep = min_sleep
-        self.cache = cache
+        self.max_retries, self.backoff, self.min_sleep = max_retries, backoff, min_sleep
+        self.cache, self.event_log = cache, event_log
         self.robots = robots or RobotsPolicy()
-        self.event_log = event_log
-        self._last = 0.0
-        self.session = requests.Session()
-        self.verify = certifi.where()
+        self._last, self.session, self.verify = 0.0, requests.Session(), certifi.where()
         self.guard = RequestGuard(
-            policy=policy or FetchPolicy(),
-            robots=self.robots,
-            event_log=event_log,
-            quarantine=quarantine,
-            reporter=self.reporter,
+            policy=policy or FetchPolicy(), robots=self.robots,
+            event_log=event_log, quarantine=quarantine, reporter=self.reporter,
         )
 
     def get(
@@ -117,9 +108,20 @@ class HttpClientAdapter:
             throttle=lambda: self._throttle(url, headers.get("User-Agent", "*")),
         )
 
+    def close(self) -> None:
+        """Close active HTTP sockets to unblock in-flight requests on cancel."""
+        try:
+            self.session.close()
+        except Exception:  # noqa: BLE001
+            pass
+
     def _throttle(self, url: str, user_agent: str) -> None:
+        if self.control is not None and not self.control.wait_if_paused():
+            raise InterruptedError("Exécution annulée par l'utilisateur.")
         delay = max(self.min_sleep, self.robots.crawl_delay(url, user_agent))
-        wait = delay - (time.monotonic() - self._last)
-        if wait > 0 and not (self.control and self.control.is_cancelled()):
-            time.sleep(wait)
+        deadline = time.monotonic() + max(0.0, delay - (time.monotonic() - self._last))
+        while (rem := deadline - time.monotonic()) > 0:
+            if self.control is not None and not self.control.wait_if_paused():
+                raise InterruptedError("Exécution annulée par l'utilisateur.")
+            time.sleep(min(0.05, rem))
         self._last = time.monotonic()

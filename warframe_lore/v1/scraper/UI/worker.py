@@ -45,8 +45,7 @@ class ExecutionWorker(QObject):
         super().__init__()
         from . import artifacts as _preload_artifacts  # noqa: F401
 
-        self.plan = plan
-        self.snapshot = workspace_snapshot
+        self.plan, self.snapshot = plan, workspace_snapshot
         self.export_root = Path(export_root)
         base = self.export_root.parent
         self.cache = FetchCache(base / "cache" / "http")
@@ -63,8 +62,7 @@ class ExecutionWorker(QObject):
             quarantine=self.quarantine, reporter=self.reporter, control=self.control,
         )
         self.observer = _WorkerObserver(self)
-        self._progress_lock = threading.Lock()
-        self._max_progress = 0
+        self._progress_lock, self._max_progress = threading.Lock(), 0
 
     def emit_progress(self, percent: int, message: str) -> None:
         if percent > 0:
@@ -80,11 +78,12 @@ class ExecutionWorker(QObject):
         elif event.stage in {"http", "retry", "manifest"}:
             self.emit_progress(-1, event.message)
         if event.stage in {"source", "page", "export"}:
-            self.events_log.emit(event.stage, {
+            payload = {
                 "message": event.message,
                 "current": event.current,
                 "total": event.total,
-            })
+            }
+            self.events_log.emit(event.stage, payload)
 
     def pause(self) -> None:
         self.control.pause()
@@ -98,8 +97,13 @@ class ExecutionWorker(QObject):
 
     def cancel(self) -> None:
         self.control.cancel()
+        self.abort_network()
         self.log.emit("Exécution annulée par l'utilisateur.")
         self.events.emit("run_cancel_requested", outcome="cancelling")
+
+    def abort_network(self) -> None:
+        if callable(close_fn := getattr(self.client, "close", None)):
+            close_fn()
 
     def run(self) -> None:
         try:
@@ -120,22 +124,20 @@ class ExecutionWorker(QObject):
         for uid in self.plan.universe_ids:
             if self.control.is_cancelled():
                 break
-            universe = cast(dict[str, Any] | None, self.snapshot.get(str(uid)))
-            if universe:
+            if uni := cast(dict[str, Any] | None, self.snapshot.get(str(uid))):
                 ctx = cast(UniverseRunContext, self)
-                runs.append(run_universe(ctx, universe, formats, limits))
+                runs.append(run_universe(ctx, uni, formats, limits))
         write_json(self.state_path, self.state)
         cancelled = self.control.is_cancelled() or any(
-            bool(cast(dict[str, Any], run).get("cancelled")) for run in runs
+            bool(cast(dict[str, Any], r).get("cancelled")) for r in runs
         )
-        result: dict[str, Any] = (
-            {"ok": False, "cancelled": True, "runs": runs}
-            if cancelled
-            else {"ok": True, "runs": runs}
-        )
-        merge_result_in_worker(self.snapshot, result)
+        res: dict[str, Any] = {"ok": not cancelled, "runs": runs}
+        if cancelled:
+            res["cancelled"] = True
+        merge_result_in_worker(self.snapshot, res)
         self.progress.emit(100, "Annulé" if cancelled else "Terminé")
-        evt = "run_cancelled" if cancelled else "run_finished"
-        outcome = "cancelled" if cancelled else "ok"
-        self.events.emit(evt, runs=len(runs), outcome=outcome)
-        return result
+        evt, out = (
+            ("run_cancelled", "cancelled") if cancelled else ("run_finished", "ok")
+        )
+        self.events.emit(evt, runs=len(runs), outcome=out)
+        return res

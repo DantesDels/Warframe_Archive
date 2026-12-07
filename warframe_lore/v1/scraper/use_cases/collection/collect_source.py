@@ -32,6 +32,8 @@ def collect_source(
         ctx = PipelineContext(source=source, universe_id=uid, settings=limits)
         raw: list[PipelineItem] = [PipelineItem(page=p) for p in pages]
         accepted = default_pipeline().run(list(raw), ctx)
+    except InterruptedError:
+        raise
     except Exception as exc:  # noqa: BLE001
         reporter.skip("Source ignorée", loc)
         return [], [f"{loc}: {exc}"], []

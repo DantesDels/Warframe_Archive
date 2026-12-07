@@ -76,3 +76,43 @@ def merge_result_in_worker(snapshot: Any, result: dict[str, Any]) -> None:
     worker_ws = WorkshopWorkspace(data=deepcopy(raw), path=ws_path)
     apply_result(worker_ws, result)
     result["merged_workspace_data"] = worker_ws.data
+
+
+def bind_execution_controls(app: Any, worker: Any) -> list[tuple[Any, Any]]:
+    """Bind Pause/Reprendre/Annuler directly on UI thread for immediate response."""
+    ex = app.execution
+    events = getattr(worker, "events", None)
+
+    def _pause() -> None:
+        worker.control.pause()
+        if events is not None:
+            events.emit("run_paused", outcome="paused")
+        ex.set_state("paused", "En pause — cliquez sur Reprendre")
+        ex.add_log("Exécution mise en pause.")
+
+    def _resume() -> None:
+        worker.control.resume()
+        if events is not None:
+            events.emit("run_resumed", outcome="resumed")
+        ex.set_state("running", "Reprise de l'exécution...")
+        ex.add_log("Exécution reprise.")
+
+    def _cancel() -> None:
+        worker.control.cancel()
+        if callable(abort := getattr(worker, "abort_network", None)):
+            abort()
+        if events is not None:
+            events.emit("run_cancel_requested", outcome="cancelling")
+        for btn in (ex.pause_btn, ex.resume_btn, ex.cancel_btn):
+            btn.setEnabled(False)
+        ex.set_progress(-1, "Annulation en cours...")
+        ex.add_log("Annulation demandée — arrêt immédiat des requêtes...")
+
+    conns = [
+        (ex.pause_btn, _pause),
+        (ex.resume_btn, _resume),
+        (ex.cancel_btn, _cancel),
+    ]
+    for button, slot in conns:
+        button.clicked.connect(slot)
+    return conns

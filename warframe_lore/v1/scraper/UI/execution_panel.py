@@ -52,15 +52,15 @@ class ExecutionPanel(QFrame):
         layout.addWidget(self.logs, 1)
         self.ticker = ElapsedTicker(self)
         self.ticker.tick.connect(self._on_tick)
-        self.ticker.heartbeat.connect(lambda: self.add_log("Exécution en cours..."))
+        self.ticker.heartbeat.connect(self._on_heartbeat)
         self.set_state("idle")
 
     def _build_controls(self) -> QHBoxLayout:
-        controls = QHBoxLayout()
         self.pause_btn = QPushButton("Pause")
         self.resume_btn = QPushButton("Reprendre")
         self.cancel_btn = QPushButton("Annuler")
         self.elapsed_label = QLabel("Temps écoulé : 00:00")
+        controls = QHBoxLayout()
         for w in (self.pause_btn, self.resume_btn, self.cancel_btn, self.elapsed_label):
             controls.addWidget(w)
         controls.addStretch(1)
@@ -98,10 +98,8 @@ class ExecutionPanel(QFrame):
         if self.state not in ACTIVE_STATES:
             return
         self.detail = step
-        if percent < 0:
-            self.progress.setRange(0, 0)
-        else:
-            self.progress.setRange(0, 100)
+        self.progress.setRange(0, 0 if percent < 0 else 100)
+        if percent >= 0:
             self.progress.setValue(percent)
         self._render()
 
@@ -109,7 +107,7 @@ class ExecutionPanel(QFrame):
         """Mirror one pipeline event into the log and progress widgets."""
         self.add_log(event.message)
         percent = event.percent if event.percent > 0 else -1
-        if event.stage in {"source", "page", "http", "export"}:
+        if event.stage in {"source", "page", "http", "export", "semantic", "truth"}:
             self.set_progress(percent, event.message)
 
     def add_log(self, message: str) -> None:
@@ -122,8 +120,13 @@ class ExecutionPanel(QFrame):
         """Mark the current run as complete."""
         self.set_state("done")
 
+    def _on_heartbeat(self) -> None:
+        if self.state != "paused":
+            self.add_log("Exécution en cours...")
+
     def _on_tick(self, seconds: int) -> None:
-        self.elapsed_seconds = seconds
+        if self.state != "paused":
+            self.elapsed_seconds = seconds
         self._render()
 
     def _render(self) -> None:

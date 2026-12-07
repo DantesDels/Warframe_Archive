@@ -27,6 +27,8 @@ def search_titles(
     }
     try:
         data = parse_json(get_json(ctx, api, params).content)
+    except InterruptedError:
+        raise
     except Exception:
         return []
     query = cast(dict[str, Any], data.get("query", {}))

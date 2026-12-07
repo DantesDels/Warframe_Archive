@@ -70,6 +70,8 @@ async def collect_sources_async(
                 source, uid, ctx, src_limits, src_state, retries,
                 src_limits["deadline"], control, collect=collect_source,
             )
+            if control and control.is_cancelled():
+                return source, sid, d, e, p, True
             async with lock:
                 store_updates(state_dict, updates)
             return source, sid, d, e, p, False
@@ -79,9 +81,16 @@ async def collect_sources_async(
     completed = 0
     ckpt_step = 10 if len(sources) > 50 else 1
     for fut in asyncio.as_completed(tasks):
-        source, sid, d, e, p, was_cancelled = await fut
+        try:
+            source, sid, d, e, p, was_cancelled = await fut
+        except (asyncio.CancelledError, InterruptedError):
+            cancelled = True
+            continue
         if was_cancelled:
             cancelled = True
+            for pending_task in tasks:
+                if not pending_task.done():
+                    pending_task.cancel()
             continue
         completed += 1
         docs.extend(d)

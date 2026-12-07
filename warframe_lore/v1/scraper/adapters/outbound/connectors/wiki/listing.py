@@ -36,23 +36,20 @@ def mainpage_links(
     if not title or limit <= 0:
         return []
     params: dict[str, str | int] = {
-        "action": "query",
-        "prop": "links",
-        "titles": title,
-        "plnamespace": "0",
-        "pllimit": str(min(500, limit)),
-        "format": "json",
+        "action": "query", "prop": "links", "titles": title,
+        "plnamespace": "0", "pllimit": str(min(500, limit)), "format": "json",
     }
     try:
         data = parse_json(get_json(ctx, api, params).content)
+    except InterruptedError:
+        raise
     except Exception:
         return []
-    query = cast(dict[str, Any], data.get("query", {}))
     out: list[str] = []
-    for page in _iter_pages(query.get("pages", {})):
+    q_pages = cast(dict[str, Any], data.get("query", {})).get("pages", {})
+    for page in _iter_pages(q_pages):
         for link in cast(list[dict[str, Any]], page.get("links") or []):
-            name = str(link.get("title", "") or "").strip()
-            if name and name not in out:
+            if (name := str(link.get("title", "") or "").strip()) and name not in out:
                 out.append(name)
                 if len(out) >= limit:
                     return out
@@ -68,18 +65,16 @@ def category_members(
     max_depth: int = 2,
 ) -> list[str]:
     """Recursively list namespace-0 titles belonging to ``category``."""
-    seen_cats: set[str] = set()
-    titles: list[str] = []
-    seen: set[str] = set()
+    seen_cats, seen, titles = set(), set(), []
     clean = category.strip()
-    start = clean if is_category_title(clean) else f"Category:{clean}"
-    queue: list[tuple[str, int]] = [(start, 0)]
+    queue = [(clean if is_category_title(clean) else f"Category:{clean}", 0)]
     while queue and len(titles) < max_pages and not stop_requested(ctx.limits):
         cat, depth = queue.pop(0)
-        if cat.lower() in seen_cats:
-            continue
-        seen_cats.add(cat.lower())
-        _walk_category(ctx, api, cat, depth, max_depth, max_pages, titles, seen, queue)
+        if cat.lower() not in seen_cats:
+            seen_cats.add(cat.lower())
+            _walk_category(
+                ctx, api, cat, depth, max_depth, max_pages, titles, seen, queue
+            )
     return titles
 
 

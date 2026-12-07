@@ -63,21 +63,25 @@ def run_universe(
     if cancelled:
         run["status"] = "cancelled"
     out_dir = ctx.export_root / uid / str(run["id"])
-    reporter.info("Écriture des artefacts en cours...")
-    try:
-        from ..UI.artifacts import emit_artifacts
+    if cancelled:
+        reporter.info("Collecte annulée — écriture des artefacts ignorée.")
+        run["manifest"] = {"document_count": len(docs), "cancelled": True}
+    else:
+        reporter.info("Écriture des artefacts en cours...")
+        try:
+            from ..UI.artifacts import emit_artifacts
 
-        run["manifest"] = emit_artifacts(
-            out_dir, universe, docs, formats,
-            rag_coupling=bool(limits.get("rag_coupling")),
-            graph_enabled=bool(limits.get("graph_enabled", True)),
-            graph_rag_config=caps.get("graph_rag"),
-            fact_check_config=caps.get("fact_check"),
-            sources=sources, reporter=reporter, control=merged.get("control"),
-        )
-    except Exception as exc:  # noqa: BLE001
-        reporter.info(f"Avertissement export artefacts : {exc}")
-        run["manifest"] = {"document_count": len(docs), "error": str(exc)}
+            run["manifest"] = emit_artifacts(
+                out_dir, universe, docs, formats,
+                rag_coupling=bool(limits.get("rag_coupling")),
+                graph_enabled=bool(limits.get("graph_enabled", True)),
+                graph_rag_config=caps.get("graph_rag"),
+                fact_check_config=caps.get("fact_check"),
+                sources=sources, reporter=reporter, control=merged.get("control"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            reporter.info(f"Avertissement export artefacts : {exc}")
+            run["manifest"] = {"document_count": len(docs), "error": str(exc)}
     if errors and (err_summary := summarize_run_errors(errors)):
         reporter.info(err_summary)
     if pending:

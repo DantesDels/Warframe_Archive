@@ -45,7 +45,11 @@ async def retry_collect(
             pending = cast(list[dict[str, str]], source_limits.get(
                 "pending_child_urls", []))
             return docs, errors, pending, updates
+        except InterruptedError:
+            return [], [], [], []
         except Exception as exc:  # noqa: BLE001
+            if control is not None and control.is_cancelled():
+                return [], [], [], []
             last_exc = exc
             if _is_permanent(exc) or attempt >= retries or deadline.expired:
                 break

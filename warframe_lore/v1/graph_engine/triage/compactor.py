@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 
+from ...scraper.collect.wikitext.sanitize import sanitize_wikitext
 from ..documents import SourceChunk
 from .digest_helpers import (
     TriageResult,
@@ -33,22 +35,26 @@ def triage_and_compact_chunks(
 ) -> TriageResult:
     """Filter noise, deduplicate wiki mirrors, and build per-document lore digests."""
     title_map = titles or {}
-    if len(chunks) <= SMALL_CORPUS_PASSTHROUGH:
+    sanitized_chunks = [replace(c, text=sanitize_wikitext(c.text)) for c in chunks]
+    if len(sanitized_chunks) <= SMALL_CORPUS_PASSTHROUGH:
         kept = [
             c
-            for c in chunks
-            if not is_noise_chunk(c, title_map.get(c.document_id, ""), strict=False)
+            for c in sanitized_chunks
+            if c.text
+            and not is_noise_chunk(c, title_map.get(c.document_id, ""), strict=False)
         ]
         kept_set = {c.chunk_id for c in kept}
         return TriageResult(
             digests=kept,
             represented_ids={c.chunk_id: [c.chunk_id] for c in kept},
-            skipped_ids=[c.chunk_id for c in chunks if c.chunk_id not in kept_set],
+            skipped_ids=[
+                c.chunk_id for c in sanitized_chunks if c.chunk_id not in kept_set
+            ],
         )
 
     by_doc: dict[str, list[SourceChunk]] = defaultdict(list)
     skipped: list[str] = []
-    for chunk in chunks:
+    for chunk in sanitized_chunks:
         doc_key = chunk.url or chunk.document_id
         title = infer_title(chunk, title_map)
         if is_noise_chunk(chunk, title, strict=True):

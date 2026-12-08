@@ -11,6 +11,7 @@ from .parser import (
     split_sections,
     wikitext_to_markdown,
 )
+from .sanitize import sanitize_wikitext
 
 __all__ = [
     "canon_status",
@@ -19,6 +20,7 @@ __all__ = [
     "normalize_sections",
     "page_metadata",
     "parse_infobox_row",
+    "sanitize_wikitext",
     "split_sections",
     "wikitext_to_markdown",
 ]

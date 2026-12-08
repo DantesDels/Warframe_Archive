@@ -7,6 +7,7 @@ from typing import Any
 
 from ..language import detect_language
 from .inline import clean_inline, parse_infobox_row
+from .sanitize import sanitize_wikitext
 
 _HEADING = re.compile(r"^(={2,6})\s*(.+?)\s*\1\s*$")
 _BULLET = re.compile(r"^(\*+)\s*(.+)$")
@@ -24,8 +25,9 @@ _SPECULATION = (
 
 def wikitext_to_markdown(text: str) -> str:
     """Convert generic wiki markup to clean Markdown while keeping infobox facts."""
+    presanitized = sanitize_wikitext(str(text))
     lines: list[str] = []
-    for raw in str(text).splitlines():
+    for raw in presanitized.splitlines():
         line = raw.strip()
         if not line or line.startswith(("!", "{|", "|}", "|-")):
             continue
@@ -90,18 +92,31 @@ def categories_from_wikitext(text: str) -> list[str]:
 
 
 def page_metadata(
-    title: str, url: str, api: str, categories: list[str],
-    touched: str, revid: str, markdown: str, wikitext: str,
+    title: str,
+    url: str,
+    api: str,
+    categories: list[str],
+    touched: str,
+    revid: str,
+    markdown: str,
+    wikitext: str,
 ) -> dict[str, Any]:
     """Build the generic structured record consumed by exports and RAG."""
     labels = list(dict.fromkeys(list(categories) + categories_from_wikitext(wikitext)))
     return {
-        "page_title": title, "category": ", ".join(labels), "categories": labels,
-        "last_updated": touched, "language": detect_language(url, markdown),
+        "page_title": title,
+        "category": ", ".join(labels),
+        "categories": labels,
+        "last_updated": touched,
+        "language": detect_language(url, markdown),
         "canon_status": canon_status(title, labels, markdown),
-        "content_markdown": markdown, "sections": split_sections(title, markdown),
-        "page_url": url, "_source": api, "source_api": api,
-        "touched": touched, "revid": revid,
+        "content_markdown": markdown,
+        "sections": split_sections(title, markdown),
+        "page_url": url,
+        "_source": api,
+        "source_api": api,
+        "touched": touched,
+        "revid": revid,
     }
 
 

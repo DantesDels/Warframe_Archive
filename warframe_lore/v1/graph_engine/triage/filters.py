@@ -32,6 +32,25 @@ _SKIP_URL_TOKENS = (
     "community-art-pack",
     "/community/creators",
     "creator-program",
+    "/patch-notes/",
+    "/patch_notes/",
+    "/hotfix",
+    "/changelog",
+    "/release-notes",
+    "/update-notes",
+    "/supporter-pack",
+    "/merch",
+    "/store/",
+    "/shop/",
+    "/promocode",
+    "/twitch-drops",
+    "/giveaway",
+    "game-awards",
+    "returning-player",
+    "new-player-guide",
+    "beginners-guide",
+    "-access",
+    "/access-",
 )
 _SKIP_TITLE_TOKENS = (
     "end user license",
@@ -39,7 +58,11 @@ _SKIP_TITLE_TOKENS = (
     "terms of service",
     "terms of use",
     "cookie policy",
-    "hotfix ",
+    "hotfix",
+    "patch notes",
+    "release notes",
+    "update notes",
+    "changelog",
     "pc drops",
     "drop table",
     "animation set",
@@ -47,12 +70,30 @@ _SKIP_TITLE_TOKENS = (
     "license.md",
     "community art pack",
     "new player guide",
-    "returning player guide",
+    "returning player",
+    "beginner's guide",
+    "beginners guide",
     "creator program",
     "buff & debuff",
     "maneuvers",
     "keybindings",
     "mastery rank",
+    "game awards",
+    "twitch drops",
+    "supporter pack",
+    "starter pack",
+    "founder pack",
+    "season pass",
+    "battle pass",
+    "access pack",
+    "instant access",
+    "giveaway",
+    "sweepstakes",
+    "devstream",
+    "community stream",
+    "merch",
+    "patch history",
+    "weapon comparison",
 )
 _SKIP_SECTIONS = (
     "gallery",
@@ -76,6 +117,11 @@ _SKIP_SECTIONS = (
     "known issues",
     "stats",
     "statistics",
+    "characteristics",
+    "arsenal",
+    "cosmetics",
+    "skins",
+    "trivia",
 )
 _HIGH_VALUE_SECTIONS = (
     "overview",
@@ -97,25 +143,58 @@ _HIGH_VALUE_SECTIONS = (
     "summary",
     "lead",
 )
+_STAT_MARKERS = (
+    "critical chance",
+    "crit chance",
+    "crit multiplier",
+    "status chance",
+    "fire rate",
+    "reload time",
+    "reload speed",
+    "magazine size",
+    "ammo max",
+    "attack speed",
+    "damage falloff",
+    "projectile speed",
+    "crafting cost",
+    "blueprint cost",
+    "drop chance",
+    "sell price",
+    "exclusive cosmetics",
+    "get instant access",
+    "limited-time bundle",
+)
 _SENTENCE_END_RE = re.compile(r"[.!?](?:\s|$)")
 _DROP_LINE_RE = re.compile(r"\b\d+(?:\.\d+)?\s*%|\{\s*\"[a-zA-Z0-9_]+\"\s*:")
 _PROPER_NOUN_RE = re.compile(r"\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}")
+_PATCH_BULLET_RE = re.compile(
+    r"(?:^|\n)\s*(?:[-*•]\s*)?(?:fixed|changed|added|adjusted|optimized)\s+",
+    re.IGNORECASE,
+)
+
+
+def is_noise_document(title: str, url: str, text: str, category: str = "") -> bool:
+    """Return True when a whole document is patch/marketing/stat/boilerplate noise."""
+    url_low, title_low, cat_low = url.lower(), title.lower(), category.lower()
+    if any(tok in url_low for tok in _SKIP_URL_TOKENS):
+        return True
+    if any(tok in title_low for tok in _SKIP_TITLE_TOKENS):
+        return True
+    if any(tok in cat_low for tok in ("patch notes", "hotfixes", "promotional")):
+        return True
+    return _is_stat_or_patch_sheet(text)
 
 
 def is_noise_chunk(
     chunk: SourceChunk, doc_title: str = "", *, strict: bool = True
 ) -> bool:
     """Return True when a chunk is non-encyclopedic technical or tabular noise."""
-    url_low = chunk.url.lower()
-    title_low = doc_title.lower()
     sec_low = chunk.section.lower().strip()
-    if any(tok in url_low for tok in _SKIP_URL_TOKENS):
-        return True
-    if any(tok in title_low for tok in _SKIP_TITLE_TOKENS):
-        return True
     if sec_low and any(tok in sec_low for tok in _SKIP_SECTIONS):
         return True
     text = chunk.text.strip()
+    if is_noise_document(doc_title, chunk.url, text):
+        return True
     if strict and len(text) < 140 and not _SENTENCE_END_RE.search(text):
         return True
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -125,8 +204,6 @@ def is_noise_chunk(
         )
         if noisy / len(lines) >= 0.42:
             return True
-    if "/patch-notes/" in url_low and not _is_narrative_patch_intro(chunk, text):
-        return True
     return False
 
 
@@ -136,8 +213,7 @@ def score_chunk(chunk: SourceChunk, doc_title: str = "") -> float:
     if not text:
         return 0.0
     score = 1.0
-    url_low = chunk.url.lower()
-    sec_low = chunk.section.lower()
+    url_low, sec_low = chunk.url.lower(), chunk.section.lower()
     if chunk.chunk_id.endswith(("::0", "::1")):
         score += 3.5
     if any(sec in sec_low for sec in _HIGH_VALUE_SECTIONS):
@@ -162,10 +238,11 @@ def _digit_ratio(line: str) -> float:
     return sum(ch.isdigit() for ch in line) / max(1, len(line))
 
 
-def _is_narrative_patch_intro(chunk: SourceChunk, text: str) -> bool:
-    if not chunk.chunk_id.endswith(("::0", "::1")):
-        return False
+def _is_stat_or_patch_sheet(text: str) -> bool:
     low = text.lower()
-    if low.count("fixed ") >= 3 or low.count("* fixed") >= 2:
-        return False
-    return len(_SENTENCE_END_RE.findall(text)) >= 3
+    if len(_PATCH_BULLET_RE.findall(text)) >= 3:
+        return True
+    stat_hits = sum(1 for m in _STAT_MARKERS if m in low)
+    if stat_hits >= 3 and len(_SENTENCE_END_RE.findall(text)) < 4:
+        return True
+    return False

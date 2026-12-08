@@ -12,7 +12,8 @@ from .parsing import parse_extraction
 
 logger = logging.getLogger(__name__)
 MAX_BATCH_CHARS = 18_500
-DEFAULT_EXTRACT_MAX_TOKENS = 768
+MAX_PROMPT_CHARS = 9_000
+DEFAULT_EXTRACT_MAX_TOKENS = 4_096
 
 _SYSTEM_TEMPLATE = (
     "Extract a strictly sourced encyclopedic knowledge graph from [CHUNK] blocks.\n"
@@ -21,6 +22,16 @@ _SYSTEM_TEMPLATE = (
     "R|SubjectEntity|RELATION_TYPE|ObjectEntity|EraOrArc|C0|Short role or cause\n"
     "STRICT type (MUST be one of these exact words): {entity_types}\n"
     "STRICT RELATION_TYPE (MUST be one of these exact words): {relation_types}\n"
+    "MANDATORY ORDER:\n"
+    "- FIRST write one E| line for every proper entity of every chunk.\n"
+    "  Never name an entity in an R| line before declaring it with its E| line.\n"
+    "- THEN write R| lines for those entities (aim 10-14):\n"
+    "  * Causal chains: TRIGGERS (déclenche), CONSEQUENCE_OF (conséquence_de), "
+    "PRECEDES.\n"
+    "  * Event actors/factions: INVOLVES_ACTOR (implique_acteur), "
+    "INVOLVES_FACTION (implique_faction).\n"
+    "  * Affiliations/conflicts: BELONGS_TO (membre_de), LEADS, "
+    "OPPOSES (opposé_à), ALLIED_WITH.\n"
     "Rules:\n"
     "- Put real proper entity names from text in Name, SubjectEntity, ObjectEntity.\n"
     "- Never put generic nouns (players, child, general, night, relay) as aliases.\n"
@@ -30,13 +41,6 @@ _SYSTEM_TEMPLATE = (
     "- Column 7 of E| MUST be a complete sentence (NEVER key=val, type=, chunk=).\n"
     "- Only classify true historical/narrative happenings as event (NEVER enemies, "
     "weapons, game mechanics, or trailers).\n"
-    "- MANDATORY GRAPH DENSITY: emit at least as many R| lines as E| (10-14 R|):\n"
-    "  * Causal chains: TRIGGERS (déclenche), CONSEQUENCE_OF (conséquence_de), "
-    "PRECEDES.\n"
-    "  * Event actors/factions: INVOLVES_ACTOR (implique_acteur), "
-    "INVOLVES_FACTION (implique_faction).\n"
-    "  * Affiliations/conflicts: BELONGS_TO (membre_de), LEADS, "
-    "OPPOSES (opposé_à), ALLIED_WITH.\n"
     "- Optional key=val keys: era, date, order, arc_kind, psychology, motivations, "
     "evolution, major_actions, ideology, philosophy, objectives, regime_type, "
     "origins, current_state, category, narrative_role, definition."
@@ -44,7 +48,7 @@ _SYSTEM_TEMPLATE = (
 
 
 def group_context_batches(
-    chunks: list[SourceChunk], batch_size: int, max_chars: int = MAX_BATCH_CHARS
+    chunks: list[SourceChunk], batch_size: int, max_chars: int = MAX_PROMPT_CHARS
 ) -> list[list[SourceChunk]]:
     """Group chunks into context-safe batches respecting both count and char cap."""
     limit = max(1, batch_size)

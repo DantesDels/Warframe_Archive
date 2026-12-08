@@ -1,4 +1,4 @@
-"""Slug helpers shared by universes and source registries."""
+"""Slug and Unicode confusable-folding helpers shared across v1."""
 
 from __future__ import annotations
 
@@ -7,12 +7,45 @@ import unicodedata
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _SEPARATOR_PATTERN = re.compile(r"[^a-z0-9]+")
+_LATIN_CHAR_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]")
+_CONFUSABLE_CHAR_RE = re.compile(r"[\u0400-\u052f\u0370-\u03ff]")
+_CONFUSABLES_RAW: dict[str, str] = {
+    "А": "A", "а": "a", "Ӑ": "A", "ӑ": "a", "Ӓ": "Ä", "ӓ": "ä", "Ә": "A", "ә": "a",
+    "В": "B", "в": "b", "С": "C", "с": "c", "Е": "E", "е": "e", "Ё": "Ë", "ё": "ë",
+    "Ӗ": "E", "ӗ": "e", "Н": "H", "н": "h", "І": "I", "і": "i", "Ї": "Ï", "ї": "ï",
+    "Ӥ": "I", "ӥ": "i", "Ј": "J", "ј": "j", "К": "K", "к": "k", "М": "M", "м": "m",
+    "О": "O", "о": "o", "Ӧ": "Ö", "ӧ": "ö", "Ө": "O", "ө": "o", "Ӵ": "Ö", "ӵ": "ö",
+    "Р": "P", "р": "p", "Ԛ": "Q", "ԛ": "q", "Ѕ": "S", "ѕ": "s", "Т": "T", "т": "t",
+    "Ү": "Y", "ү": "y", "У": "Y", "у": "y", "Ӱ": "Ü", "ӱ": "ü", "Ԝ": "W", "ԝ": "w",
+    "Х": "X", "х": "x", "Α": "A", "α": "a", "Β": "B", "Ε": "E", "Ζ": "Z", "Η": "H",
+    "Ι": "I", "Κ": "K", "Μ": "M", "Ν": "N", "Ο": "O", "ο": "o", "Ρ": "P", "Τ": "T",
+    "Υ": "Y", "Χ": "X",
+}
+_CONFUSABLES_MAP = str.maketrans(_CONFUSABLES_RAW)
+
+
+def fold_confusables(text: str) -> str:
+    """Apply NFKC normalization and fold Cyrillic/Greek homoglyphs to Latin."""
+    return unicodedata.normalize("NFKC", text.strip()).translate(_CONFUSABLES_MAP)
+
+
+def normalize_mixed_script(text: str) -> str:
+    """Repair words mixing Latin and Cyrillic/Greek homoglyphs (e.g. Hӧllvania)."""
+    nfkc = unicodedata.normalize("NFKC", text.strip())
+    if not _CONFUSABLE_CHAR_RE.search(nfkc):
+        return nfkc
+    return "".join(
+        tok.translate(_CONFUSABLES_MAP)
+        if _LATIN_CHAR_RE.search(tok) and _CONFUSABLE_CHAR_RE.search(tok)
+        else tok
+        for tok in re.split(r"(\s+)", nfkc)
+    )
 
 
 def slugify(name: str) -> str:
-    """Turn a human name into a stable lowercase slug."""
+    """Turn a human name into a stable lowercase slug with confusable folding."""
     ascii_name = (
-        unicodedata.normalize("NFKD", name)
+        unicodedata.normalize("NFKD", fold_confusables(name))
         .encode("ascii", "ignore")
         .decode("ascii")
     )

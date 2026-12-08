@@ -12,26 +12,34 @@ from .parsing import parse_extraction
 
 logger = logging.getLogger(__name__)
 MAX_BATCH_CHARS = 18_500
-DEFAULT_EXTRACT_MAX_TOKENS = 560
+DEFAULT_EXTRACT_MAX_TOKENS = 768
 
 _SYSTEM_TEMPLATE = (
     "Extract a strictly sourced encyclopedic knowledge graph from [CHUNK] blocks.\n"
     "Output ONLY compact pipe-delimited lines (no prose, no JSON, no fences):\n"
-    "E|Name|type|Alias1;Alias2|EraOrArc|C0|Concise sourced fact|key=val;key=val\n"
+    "E|Name|type|Alias1;Alias2|EraOrArc|C0|Complete factual sentence|key=val;key=val\n"
     "R|SubjectEntity|RELATION_TYPE|ObjectEntity|EraOrArc|C0|Short role or cause\n"
     "STRICT type (MUST be one of these exact words): {entity_types}\n"
     "STRICT RELATION_TYPE (MUST be one of these exact words): {relation_types}\n"
     "Rules:\n"
-    "- Put real entity names from the text in SubjectEntity and ObjectEntity.\n"
-    "- Put the exact chunk ref (C0, C1, ...) in column 6. Write - for empty columns.\n"
-    "- NEVER output angle brackets or placeholder names not in the [CHUNK] text.\n"
-    "- Cover diverse domains present in text: character, faction, event, arc, "
-    "polity (regimes/empires), concept (tech/magic/science), lexicon (terms), "
-    "and location.\n"
+    "- Put real proper entity names from text in Name, SubjectEntity, ObjectEntity.\n"
+    "- Never put generic nouns (players, child, general, night, relay) as aliases.\n"
+    "- Column 5 (EraOrArc) MUST be a named in-universe era or narrative arc, else -.\n"
+    "  NEVER put chunk ids (C0), version numbers (15.5), release dates, or types.\n"
+    "- Column 6 MUST be the exact chunk ref (C0, C1, ...). Write - for empty cells.\n"
+    "- Column 7 of E| MUST be a complete sentence (NEVER key=val, type=, chunk=).\n"
+    "- Only classify true historical/narrative happenings as event (NEVER enemies, "
+    "weapons, game mechanics, or trailers).\n"
+    "- MANDATORY GRAPH DENSITY: emit at least as many R| lines as E| (10-14 R|):\n"
+    "  * Causal chains: TRIGGERS (déclenche), CONSEQUENCE_OF (conséquence_de), "
+    "PRECEDES.\n"
+    "  * Event actors/factions: INVOLVES_ACTOR (implique_acteur), "
+    "INVOLVES_FACTION (implique_faction).\n"
+    "  * Affiliations/conflicts: BELONGS_TO (membre_de), LEADS, "
+    "OPPOSES (opposé_à), ALLIED_WITH.\n"
     "- Optional key=val keys: era, date, order, arc_kind, psychology, motivations, "
     "evolution, major_actions, ideology, philosophy, objectives, regime_type, "
-    "origins, current_state, category, narrative_role, definition.\n"
-    "- Emit 8 to 11 E| lines and 8 to 11 R| lines linking entities across chunks."
+    "origins, current_state, category, narrative_role, definition."
 )
 
 

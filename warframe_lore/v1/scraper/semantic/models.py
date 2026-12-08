@@ -8,6 +8,8 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from ..slugs import fold_confusables, normalize_mixed_script
+
 ENTITY_TYPES = ("person", "location", "faction", "concept", "timeline")
 RELATION_TYPES = (
     "BELONGS_TO",
@@ -21,10 +23,24 @@ RELATION_TYPES = (
 )
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
+__all__ = [
+    "ENTITY_TYPES",
+    "RELATION_TYPES",
+    "Entity",
+    "Mention",
+    "Relation",
+    "SemanticBundle",
+    "canonical_key",
+    "fold_confusables",
+    "normalize_mixed_script",
+    "stable_id",
+]
+
 
 def canonical_key(text: str) -> str:
-    """Fold accents, case and punctuation into a stable alias-matching key."""
-    nfkd = unicodedata.normalize("NFKD", text.strip())
+    """Fold confusables, accents, case and punctuation into a stable matching key."""
+    folded = fold_confusables(text)
+    nfkd = unicodedata.normalize("NFKD", folded)
     ascii_only = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
     return _NON_ALNUM_RE.sub(" ", ascii_only.casefold()).strip()
 

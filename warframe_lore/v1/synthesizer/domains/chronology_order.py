@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from ...graph_engine.graph import KnowledgeGraph
 from ...graph_engine.models import Entity
+from ...graph_engine.triage.record_validators import clean_arc_or_era_label
 
 FORWARD_TYPES = frozenset({"PRECEDES", "TRIGGERS"})
-REVERSE_TYPES = frozenset({"CONSEQUENCE_OF"})
+REVERSE_TYPES = frozenset({"CONSEQUENCE_OF", "SUCCEEDS"})
 
 
 def sort_events_chronologically(graph: KnowledgeGraph) -> list[Entity]:
@@ -84,5 +85,9 @@ def _key(entity: Entity) -> tuple[int, str, str]:
         num = int(str(raw_order))
     except (TypeError, ValueError):
         num = 999_999
-    era = str(entity.attributes.get("era") or entity.attributes.get("date") or "zzz")
+    era = (
+        clean_arc_or_era_label(str(entity.attributes.get("era") or ""))
+        or clean_arc_or_era_label(str(entity.attributes.get("date") or ""))
+        or "zzz"
+    )
     return (num, era.casefold(), entity.name.casefold())

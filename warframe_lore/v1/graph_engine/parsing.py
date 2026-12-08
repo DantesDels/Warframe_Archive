@@ -1,42 +1,74 @@
-"""Parse and validate LLM extraction JSON against the blueprint contract."""
+"""Parse and validate LLM extraction records against the blueprint contract."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from ..blueprint import Blueprint
-from ..scraper.semantic.models import canonical_key
+from ..scraper.semantic.models import canonical_key, fold_confusables
 from .documents import SourceChunk
 from .entity_parsing import parse_entities, valid_source_id
 from .json_salvage import decode_llm_json, strip_reasoning
 from .models import Entity, ExtractedBatch, Relation, UnresolvedRelation
 from .triage.pipe_parser import has_pipe_records, parse_pipe_records
+from .triage.record_validators import clean_arc_or_era_label
 
 __all__ = ["parse_extraction", "strip_reasoning"]
 
-
-_RELATION_SYNONYMS: dict[str, str] = {
-    "BELONGS_TO": "MEMBER_OF",
-    "IN_FACTION": "MEMBER_OF",
-    "AFFILIATED_WITH": "MEMBER_OF",
-    "INVOLVES_FACTION": "IMPLICATES_FACTION",
-    "INVOLVES": "ACTOR_IN",
-    "PARTICIPATES_IN": "ACTOR_IN",
-    "FOUGHT_IN": "ACTOR_IN",
-    "CAUSES": "TRIGGERS",
-    "LED_TO": "TRIGGERS",
-    "RESULT_OF": "CONSEQUENCE_OF",
-    "FOLLOWS": "CONSEQUENCE_OF",
-    "RULES": "GOVERNED_BY",
-    "GOVERNS": "LEADS",
-    "COMMANDS": "LEADS",
-    "CREATED": "RELATED_TO",
-    "CREATED_BY": "ORIGINATES_FROM",
-    "ENEMY_OF": "OPPOSES",
-    "FIGHTS": "OPPOSES",
-    "ALLY_OF": "ALLIED_WITH",
-    "IN_LOCATION": "LOCATED_IN",
-    "BASED_IN": "LOCATED_IN",
+_RELATION_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "BELONGS_TO": ("BELONGS_TO", "MEMBER_OF"),
+    "MEMBER_OF": ("BELONGS_TO", "MEMBER_OF"),
+    "MEMBRE_DE": ("BELONGS_TO", "MEMBER_OF"),
+    "IN_FACTION": ("BELONGS_TO", "MEMBER_OF"),
+    "AFFILIATED_WITH": ("BELONGS_TO", "MEMBER_OF"),
+    "INVOLVES_FACTION": ("INVOLVES_FACTION", "IMPLICATES_FACTION"),
+    "IMPLICATES_FACTION": ("INVOLVES_FACTION", "IMPLICATES_FACTION"),
+    "IMPLIQUE_FACTION": ("INVOLVES_FACTION", "IMPLICATES_FACTION"),
+    "IMPLIQUE_LA_FACTION": ("INVOLVES_FACTION", "IMPLICATES_FACTION"),
+    "INVOLVES_ACTOR": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "ACTOR_IN": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "IMPLIQUE_ACTEUR": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "IMPLIQUE_L_ACTEUR": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "INVOLVES": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "PARTICIPATES_IN": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "PARTICIPATED_IN": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "FOUGHT_IN": ("INVOLVES_ACTOR", "ACTOR_IN"),
+    "CAUSES": ("TRIGGERS",),
+    "CAUSED": ("TRIGGERS",),
+    "LED_TO": ("TRIGGERS",),
+    "DECLENCHE": ("TRIGGERS",),
+    "RESULT_OF": ("CONSEQUENCE_OF",),
+    "CAUSED_BY": ("CONSEQUENCE_OF",),
+    "FOLLOWS": ("CONSEQUENCE_OF",),
+    "CONSEQUENCE_DE": ("CONSEQUENCE_OF",),
+    "PRECEDE": ("PRECEDES",),
+    "SUCCEDE_A": ("SUCCEEDS",),
+    "SIMULTANE_A": ("SIMULTANEOUS_WITH",),
+    "RULES": ("GOVERNS", "GOVERNED_BY", "LEADS"),
+    "GOVERNED_BY": ("GOVERNS", "GOVERNED_BY"),
+    "GOVERNS": ("GOVERNS", "LEADS"),
+    "GOUVERNE": ("GOVERNS", "LEADS"),
+    "COMMANDS": ("LEADS",),
+    "DIRIGE": ("LEADS",),
+    "CREATED": ("CREATED_BY", "RELATED_TO"),
+    "CREATED_BY": ("CREATED_BY", "ORIGINATES_FROM"),
+    "CREE_PAR": ("CREATED_BY", "ORIGINATES_FROM"),
+    "ORIGINATES_FROM": ("CREATED_BY", "ORIGINATES_FROM"),
+    "ENEMY_OF": ("OPPOSES",),
+    "FIGHTS": ("OPPOSES",),
+    "OPPOSE_A": ("OPPOSES",),
+    "ALLY_OF": ("ALLIED_WITH",),
+    "ALLIE_DE": ("ALLIED_WITH",),
+    "IN_LOCATION": ("LOCATED_IN",),
+    "BASED_IN": ("LOCATED_IN",),
+    "SITUE_A": ("LOCATED_IN",),
+    "A_EU_LIEU_A": ("OCCURRED_IN",),
+    "PART_OF": ("PART_OF_ARC", "SUB_ARC_OF", "RELATED_TO"),
+    "APPARTIENT_A_L_ARC": ("PART_OF_ARC",),
+    "SOUS_ARC_DE": ("SUB_ARC_OF",),
+    "DEFINIT": ("DEFINES",),
+    "ILLUSTRE": ("EXPLAINS",),
+    "LIE_A": ("RELATED_TO",),
 }
 
 
@@ -44,12 +76,12 @@ def _resolve_relation_type(raw_type: Any, blueprint: Blueprint) -> str:
     cand = str(raw_type or "").strip()
     if cand in blueprint.relation_types:
         return cand
-    norm = cand.upper().replace(" ", "_").replace("-", "_")
+    norm = canonical_key(fold_confusables(cand)).upper().replace(" ", "_")
     if norm in blueprint.relation_types:
         return norm
-    mapped = _RELATION_SYNONYMS.get(norm)
-    if mapped and mapped in blueprint.relation_types:
-        return mapped
+    for target in _RELATION_SYNONYMS.get(norm, ()):
+        if target in blueprint.relation_types:
+            return target
     low = cand.casefold()
     for key, spec in blueprint.relation_types.items():
         if key.casefold() == low or spec.label.casefold() == low:
@@ -77,7 +109,7 @@ def _relations(
         source = by_key.get(canonical_key(source_name))
         target = by_key.get(canonical_key(target_name))
         source_id = valid_source_id(raw.get("source_id"), alias_map, fallback)
-        arc = str(raw.get("arc") or "").strip()
+        arc = clean_arc_or_era_label(str(raw.get("arc") or ""))
         evolution = str(raw.get("evolution") or raw.get("evidence") or "").strip()
         if source is not None and target is not None and source.id != target.id:
             relations.append(
@@ -90,7 +122,11 @@ def _relations(
                     source_ids=[source_id],
                 )
             )
-        elif source_name and target_name and source_name != target_name:
+        elif (
+            source_name
+            and target_name
+            and canonical_key(source_name) != canonical_key(target_name)
+        ):
             unresolved.append(
                 UnresolvedRelation(
                     source_name=source_name,

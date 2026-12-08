@@ -2,8 +2,8 @@
 
 
 a = Analysis(
-    ['warframe_lore/v1/scraper/UI/app.py'],
-    pathex=[],
+    ['warframe_lore/v1/scraper/UI/launcher.py'],
+    pathex=[SPECPATH],
     binaries=[],
     datas=[('warframe_lore/v1/configs', 'warframe_lore/v1/configs')],
     hiddenimports=[],

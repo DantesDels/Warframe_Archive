@@ -3,40 +3,33 @@
 from __future__ import annotations
 
 from ..scraper.semantic.models import canonical_key, normalize_mixed_script
+from .guards.name_keys import entity_keys, name_subsumed, primary_keys
 from .models import Entity, Fact
 
-
-def entity_keys(entity: Entity) -> set[str]:
-    """Canonical matching keys for one entity (name, aliases, plurals, articles)."""
-    keys: set[str] = set()
-    for surface in [entity.name, *entity.aliases]:
-        key = canonical_key(surface)
-        if not key:
-            continue
-        variants = (
-            {key, key[4:]} if (key.startswith("the ") and len(key) > 6) else {key}
-        )
-        for v in variants:
-            keys.add(v)
-            if len(v) > 4 and v.endswith("s"):
-                keys.add(v[:-1])
-    return keys
+__all__ = ["cluster_entities", "entity_keys"]
 
 
-def _primary_keys(entity: Entity) -> set[str]:
-    key = canonical_key(entity.name)
-    if not key:
-        return set()
-    return {key, key[:-1]} if len(key) > 4 and key.endswith("s") else {key}
-
-
-def _same_referent(group: list[Entity], candidate: Entity) -> bool:
+def _same_referent(
+    group: list[Entity],
+    candidate: Entity,
+    articles: tuple[str, ...],
+    titles: tuple[str, ...],
+) -> bool:
     if group[0].entity_type != candidate.entity_type:
         return False
-    cand_primary, cand_all = _primary_keys(candidate), entity_keys(candidate)
-    return any(
-        (cand_primary & entity_keys(m)) or (_primary_keys(m) & cand_all) for m in group
-    )
+    cand_primary = primary_keys(candidate, articles, titles)
+    cand_all = entity_keys(candidate, articles, titles)
+    for member in group:
+        member_primary = primary_keys(member, articles, titles)
+        if (cand_primary & entity_keys(member, articles, titles)) or (
+            member_primary & cand_all
+        ):
+            return True
+        if name_subsumed(cand_primary, member_primary) or name_subsumed(
+            member_primary, cand_primary
+        ):
+            return True
+    return False
 
 
 def _merge_group(group: list[Entity]) -> Entity:
@@ -82,12 +75,19 @@ def _merge_attributes(dst: dict[str, object], src: dict[str, object]) -> None:
             dst[key] = list(val) if isinstance(val, list) else val
 
 
-def cluster_entities(entities: list[Entity]) -> tuple[list[Entity], dict[str, str]]:
+def cluster_entities(
+    entities: list[Entity],
+    *,
+    articles: tuple[str, ...] = (),
+    titles: tuple[str, ...] = (),
+) -> tuple[list[Entity], dict[str, str]]:
     """Cluster aliased entities without false shared-role transitive snowballs."""
     clusters: list[list[Entity]] = []
     for entity in entities:
         matched = [
-            i for i, grp in enumerate(clusters) if grp and _same_referent(grp, entity)
+            i
+            for i, grp in enumerate(clusters)
+            if grp and _same_referent(grp, entity, articles, titles)
         ]
         if not matched:
             clusters.append([entity])

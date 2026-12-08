@@ -54,10 +54,8 @@ def deterministic_deep_fallback(
     context: dict[str, Any],
     retriever: RawArchiveRetriever | None,
     names: list[str],
-    *,
-    referenced_sources: Collection[str] | None = None,
 ) -> str:
-    """Render deduplicated graph prose plus strictly scoped archive excerpts."""
+    """Render graph prose plus excerpts only from direct-title documents."""
     lead = deterministic_prose(context)
     if retriever is None or not names:
         return lead
@@ -65,7 +63,7 @@ def deterministic_deep_fallback(
         names,
         modalities=("narrative_article", "primary_archive"),
         top_k=2,
-        referenced_sources=referenced_sources,
+        canonical_title_only=True,
     )
     lead_key = canonical_key(lead)
     excerpts: list[str] = []

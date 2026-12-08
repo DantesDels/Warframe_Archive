@@ -43,9 +43,8 @@ class ObsidianSynthesizer:
         self.blueprint, self.exporter, self.llm = blueprint, exporter, llm
         self.max_workers, self.depth_mode = max(1, max_workers), depth_mode
         self.retriever = RawArchiveRetriever(archive_store) if archive_store else None
-        self.narrator_persona = narrator_persona or str(
-            blueprint.styles.get("narrator_persona") or ""
-        )
+        fallback_persona = str(blueprint.styles.get("narrator_persona") or "")
+        self.narrator_persona = narrator_persona or fallback_persona
 
     def _write_plan(
         self, plan: NotePlan, digest: str, graph: KnowledgeGraph,
@@ -69,7 +68,7 @@ class ObsidianSynthesizer:
         body = (
             autolink(
                 rendered, graph.entities.values(), plan.self_name,
-                stopwords=bp.linker_stopwords,
+                stopwords=bp.linker_stopwords | bp.alias_stopwords,
                 case_sensitive_max_len=bp.linker_case_sensitive_max_len,
             )
             if plan.apply_autolink else rendered
@@ -126,9 +125,7 @@ class ObsidianSynthesizer:
                 use_llm, self.retriever,
                 narrator_persona=self.narrator_persona, max_workers=self.max_workers,
             )
-        items = [
-            (p.relative_path, p.narrative_context) for p, _d in to_write
-            if NARRATIVE_TOKEN in p.body and p.narrative_context
-        ]
+        items = [(p.relative_path, p.narrative_context) for p, _d in to_write
+                 if NARRATIVE_TOKEN in p.body and p.narrative_context]
         pref = prefetch_batched_narratives(items, use_llm, max_workers=self.max_workers)
         return pref, None

@@ -7,7 +7,12 @@ from collections.abc import Collection
 from ..scraper.semantic.models import canonical_key
 from .archive_store import RawArchiveEntry, RawArchiveStore
 from .dialogue_models import DialogueConversation
-from .retriever_rules import AMBIGUOUS_ALIAS_KEYS, strict_target_keys, title_matches
+from .retriever_rules import (
+    AMBIGUOUS_ALIAS_KEYS,
+    contains_exact_phrase,
+    strict_target_keys,
+    title_matches,
+)
 
 
 class RawArchiveRetriever:
@@ -30,8 +35,13 @@ class RawArchiveRetriever:
         modalities: tuple[str, ...] | None = None,
         top_k: int = 5,
         referenced_sources: Collection[str] | None = None,
+        canonical_title_only: bool = False,
     ) -> list[RawArchiveEntry]:
-        """Return archives strictly linked by GraphEngine source_id or exact title."""
+        """Return archives strictly linked by GraphEngine source_id or exact title.
+
+        With ``canonical_title_only`` the entry title must contain the canonical
+        entity name as whole words: no alias, no provenance ricochet.
+        """
         if not self.store.entries or not names:
             return []
         primary, strict_keys = strict_target_keys(names)
@@ -40,9 +50,16 @@ class RawArchiveRetriever:
         for idx, entry in enumerate(self.store.entries):
             if modalities and entry.modality not in modalities:
                 continue
+            full_t, base_t = self._entry_title_keys[idx]
+            if canonical_title_only:
+                if not primary or not (
+                    base_t == primary or contains_exact_phrase(full_t, primary)
+                ):
+                    continue
+                scored.append((12.0 if base_t == primary else 8.0, idx))
+                continue
             hit_refs = {entry.entry_id, entry.source_id, entry.url} & refs
             by_ref = bool(refs and hit_refs)
-            full_t, base_t = self._entry_title_keys[idx]
             by_title = title_matches(full_t, base_t, primary, strict_keys)
             if not (by_ref or by_title):
                 continue

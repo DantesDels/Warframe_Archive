@@ -48,6 +48,48 @@ DEFAULT_BLUEPRINT_RAW = {
         "void",
         "war",
     ],
+    "alias_stopwords": [
+        "white", "purple", "red", "blue", "green", "black", "yellow",
+        "friend", "orphan", "criminal", "major", "general", "boss", "quest",
+        "death", "enemy", "ally", "hero", "soldier", "guard", "captain",
+        "lieutenant", "councilor", "executor", "doctor", "father", "mother",
+        "son", "daughter", "brother", "sister", "king", "queen", "lord",
+        "master", "commander", "leader", "warrior", "player", "character",
+        "faction", "location", "concept", "event", "arc", "item", "weapon",
+        "armor", "ship", "station", "planet", "city", "world", "void",
+        "light", "shadow", "order", "empire", "war", "battle", "mission",
+        "relay", "quotes", "transcript",
+    ],
+    "name_normalization": {
+        "articles": ["the", "le", "la", "les", "l"],
+        "title_prefixes": [
+            "major", "captain", "lieutenant", "councilor", "dr", "executor",
+            "general", "commander", "lord", "king", "queen", "master",
+            "professor", "sergeant", "admiral", "colonel",
+        ],
+    },
+    "type_guards": [
+        {
+            "from_type": "event",
+            "to_type": "character",
+            "summary_patterns": [
+                r"\b(?:is\s+a(?:n)?|est\s+un(?:e)?)\s+(?:[a-zà-ÿ0-9-]+\s+){0,3}"
+                r"(?:character|leader|trooper|warrior|commander|officer"
+                r"|personnage|chef|guerrier|commandant|officier)\b",
+            ],
+        },
+        {"to_type": "concept", "name_patterns": [r"\b\d+\.\d+\b"]},
+    ],
+    "domain_promotion": {
+        "polity_from": "faction",
+        "polity_to": "polity",
+        "polity_attributes": ["regime_type", "government", "power_balance"],
+        "polity_relation": "GOVERNS",
+        "lexicon_min_terms": 10,
+        "lexicon_from": ["concept"],
+        "lexicon_to": "lexicon",
+        "lexicon_attribute": "definition",
+    },
     "entity_types": {
         "event": {"label": "Événements", "folder": "01_Chronologie"},
         "arc": {"label": "Histoire et Arcs", "folder": "02_Histoire_et_Arcs"},

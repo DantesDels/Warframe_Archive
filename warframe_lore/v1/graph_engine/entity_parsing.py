@@ -6,6 +6,8 @@ from typing import Any
 
 from ..blueprint import Blueprint
 from ..scraper.semantic.models import canonical_key, normalize_mixed_script, stable_id
+from .guards.alias_rules import is_valid_alias
+from .guards.type_guards import apply_type_guards
 from .models import Entity, Fact
 from .triage.record_validators import (
     RESERVED_ARC_LABELS,
@@ -94,7 +96,6 @@ def parse_entities(
 ) -> dict[str, Entity]:
     """Build the batch entity table keyed by canonical name."""
     by_key: dict[str, Entity] = {}
-    stopwords = blueprint.linker_stopwords | RESERVED_ARC_LABELS
     for raw in data.get("entities") or []:
         if not isinstance(raw, dict):
             continue
@@ -117,6 +118,7 @@ def parse_entities(
         )
         summary = clean_fact_statement(raw_sum)
         probe_sum = summary or (facts[0].statement if facts else raw_sum)
+        etype = apply_type_guards(name, etype, probe_sum, blueprint)
         spec = blueprint.entity_types[etype]
         if spec.should_drop(name, cat_hint, probe_sum):
             continue
@@ -130,16 +132,7 @@ def parse_entities(
         )
         for alias in raw.get("aliases") or []:
             s = normalize_mixed_script(str(alias).strip())
-            ak = canonical_key(s)
-            if (
-                len(s) >= 3
-                and not s.startswith(";")
-                and ak
-                and ak != key
-                and s.casefold() not in stopwords
-                and ak not in stopwords
-                and s not in entity.aliases
-            ):
+            if is_valid_alias(s, key, blueprint) and s not in entity.aliases:
                 entity.aliases.append(s)
         _merge_clean_attrs(entity.attributes, attrs_in)
         if summary:

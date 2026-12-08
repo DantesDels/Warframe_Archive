@@ -5,7 +5,7 @@ a = Analysis(
     ['warframe_lore/v1/scraper/UI/app.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('warframe_lore/v1/configs', 'warframe_lore/v1/configs')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

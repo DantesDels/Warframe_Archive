@@ -1,4 +1,4 @@
-"""MediaWiki title discovery: hub links, recursive categories, and allpages."""
+"""MediaWiki title discovery: hub links and recursive category traversal."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Any, cast
 from .....observability.progress import stop_requested
 from .....ports.outbound.sources import ConnectorContext
 from ..mediawiki_api import get_json, parse_json
+from .category_walk import walk_category
 
 _CATEGORY_PREFIXES = (
     "category:",
@@ -15,13 +16,6 @@ _CATEGORY_PREFIXES = (
     "kategorie:",
     "categoría:",
 )
-_SKIP_SUBCAT_TOKENS = (
-    "mods", "skins", "cosmetics", "glyphs", "sigils", "emotes", "palettes",
-    "bundles", "patch history", "update ", "stubs", "disambiguation",
-    "templates", "files", "images", "videos", "audio", "users", "blog",
-    "quest items", "quest rewards", "weapons",
-)
-_SKIP_TITLE_SUFFIXES = ("/patch history", "/media", "/main", "/sectionlist")
 
 
 def is_category_title(title: str) -> bool:
@@ -57,79 +51,28 @@ def mainpage_links(
 
 
 def category_members(
-    ctx: ConnectorContext,
-    api: str,
-    category: str,
-    max_pages: int,
-    *,
-    max_depth: int = 2,
+    ctx: ConnectorContext, api: str, category: str,
+    max_pages: int, *, max_depth: int = 2,
 ) -> list[str]:
-    """Recursively list namespace-0 titles belonging to ``category``."""
-    seen_cats, seen, titles = set(), set(), []
+    """Recursively list namespace-0 titles, prioritizing core articles over subpages."""
+    seen_cats: set[str] = set()
+    seen: set[str] = set()
+    core_titles: list[str] = []
+    sat_titles: list[str] = []
     clean = category.strip()
     queue = [(clean if is_category_title(clean) else f"Category:{clean}", 0)]
-    while queue and len(titles) < max_pages and not stop_requested(ctx.limits):
+    while queue and len(core_titles) < max_pages and not stop_requested(ctx.limits):
         cat, depth = queue.pop(0)
         if cat.lower() not in seen_cats:
             seen_cats.add(cat.lower())
-            _walk_category(
-                ctx, api, cat, depth, max_depth, max_pages, titles, seen, queue
+            walk_category(
+                ctx, api, cat, depth, max_depth, max_pages,
+                core_titles, sat_titles, seen, queue,
             )
-    return titles
-
-
-def _walk_category(
-    ctx: ConnectorContext,
-    api: str,
-    cat: str,
-    depth: int,
-    max_depth: int,
-    max_pages: int,
-    titles: list[str],
-    seen: set[str],
-    queue: list[tuple[str, int]],
-) -> None:
-    cont: str | None = None
-    while len(titles) < max_pages and not stop_requested(ctx.limits):
-        params: dict[str, str | int] = {
-            "action": "query",
-            "list": "categorymembers",
-            "cmtitle": cat,
-            "cmlimit": str(min(500, max_pages - len(titles) + 50)),
-            "format": "json",
-        }
-        if cont:
-            params["cmcontinue"] = cont
-        data = parse_json(get_json(ctx, api, params).content)
-        query = cast(dict[str, Any], data.get("query", {}))
-        members = cast(list[dict[str, Any]], query.get("categorymembers", []))
-        for item in members:
-            ns = int(item.get("ns", 0) or 0)
-            name = str(item.get("title", "") or "").strip()
-            low = name.lower()
-            if ns == 0 and name and name not in seen and not low.endswith(
-                _SKIP_TITLE_SUFFIXES
-            ):
-                seen.add(name)
-                titles.append(name)
-                if len(titles) >= max_pages:
-                    return
-            elif (
-                ns == 14
-                and depth < min(max_depth, 2)
-                and name
-                and not any(tok in low for tok in _SKIP_SUBCAT_TOKENS)
-            ):
-                queue.append((name, depth + 1))
-        cont_map = cast(dict[str, Any], data.get("continue", {}))
-        cont = str(cont_map.get("cmcontinue") or "") or None
-        if not cont:
-            break
+    return (core_titles + sat_titles)[:max_pages]
 
 
 def _iter_pages(pages: Any) -> list[dict[str, Any]]:
     if isinstance(pages, dict):
         return [p for p in pages.values() if isinstance(p, dict)]
-    if isinstance(pages, list):
-        return [p for p in pages if isinstance(p, dict)]
-    return []
+    return [p for p in pages if isinstance(p, dict)] if isinstance(pages, list) else []

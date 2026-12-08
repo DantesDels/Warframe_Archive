@@ -9,9 +9,12 @@ sources:
     url: "https://aethelgard.example.org/lore"
     modalities: ["narrative_article", "media_feed"]
     crawl_depth: 2
+    priority_paths: ["/lore", "/story", "/quests", "/characters", "/factions", "/world"]
+    exclude_paths: ["/patch-notes", "/hotfix", "/store", "/merch"]
   - type: "mediawiki"
     url: "https://wiki.aethelgard.example.org"
     modalities: ["narrative_article", "primary_archive"]
+    priority_categories: ["Lore", "Quests", "Characters", "Factions", "World", "Glossary"]
   - type: "github_directory"
     repo: "aethelgard-community/dialogue-archive"
     path: "data"

@@ -23,6 +23,9 @@ class ManifestSourceSpec:
     crawl_depth: int = 2
     max_pages: int = 150
     dict_lookup: dict[str, str] = field(default_factory=dict)
+    priority_categories: list[str] = field(default_factory=list)
+    priority_paths: list[str] = field(default_factory=list)
+    exclude_paths: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -84,6 +87,9 @@ def manifest_from_dict(
                 crawl_depth=int(item.get("crawl_depth", 2) or 2),
                 max_pages=int(item.get("max_pages", 150) or 150),
                 dict_lookup=d_map,
+                priority_categories=_str_list(item.get("priority_categories")),
+                priority_paths=_str_list(item.get("priority_paths")),
+                exclude_paths=_str_list(item.get("exclude_paths")),
             )
         )
 
@@ -114,6 +120,12 @@ def load_universe_manifest(path: Path | str) -> UniverseManifest:
     file_path = Path(path).resolve()
     raw = parse_config_text(file_path.read_text(encoding="utf-8"))
     return manifest_from_dict(raw, base_dir=file_path.parent)
+
+
+def _str_list(val: Any) -> list[str]:
+    if isinstance(val, (list, tuple)):
+        return [str(x).strip() for x in val if str(x).strip()]
+    return []
 
 
 def _resolve_out(base_dir: Path, raw_path: str) -> Path:

@@ -19,18 +19,14 @@ from .scraper.json_collection.models import GithubDirectoryConfig, JsonCollectio
 from .scraper.json_collection.service import JsonCollectionService
 from .scraper.UI.workspace import WorkshopWorkspace
 
+_WEB_TYPES = frozenset({"official_site", "website", "mediawiki", "wiki", "wikipedia"})
+
 
 def collect_web_sources(
     manifest: UniverseManifest, work_dir: Path, http_client: Any
 ) -> Path:
     """Collect web/wiki/official sources declared in ``manifest`` via Stage 1."""
-    web_specs = [
-        s
-        for s in manifest.sources
-        if s.url
-        and s.source_type
-        in {"official_site", "website", "mediawiki", "wiki", "wikipedia"}
-    ]
+    web_specs = [s for s in manifest.sources if s.url and s.source_type in _WEB_TYPES]
     ws = WorkshopWorkspace(path=work_dir / "workspace.json")
     target = manifest.universe_name.casefold()
     uni = next(
@@ -38,12 +34,24 @@ def collect_web_sources(
         None,
     ) or ws.create(manifest.universe_name)
     client = http_client or HttpClientAdapter(cache=FetchCache(work_dir / "cache"))
-    urls = [s.url for s in web_specs]
-    max_depth = max((s.crawl_depth for s in web_specs), default=2)
-    max_pages = max((s.max_pages for s in web_specs), default=100)
-    prepare_universe_sources(ws, uni, urls, False, ("en", "fr"), client)
+    prepare_universe_sources(
+        ws, uni, [s.url for s in web_specs], False, ("en", "fr"), client
+    )
+    by_url = {s.url.rstrip("/").casefold(): s for s in web_specs}
+    manifest_keys = (
+        "priority_categories", "priority_paths", "exclude_paths", "modalities",
+    )
+    for src in ws.sources_for(str(uni["id"])):
+        spec = by_url.get(str(src.get("location", "")).rstrip("/").casefold())
+        if spec:
+            for k in manifest_keys:
+                if vals := getattr(spec, k, None):
+                    src[k] = list(vals)
+    ws.save()
+    max_d = max((s.crawl_depth for s in web_specs), default=2)
+    max_p = max((s.max_pages for s in web_specs), default=100)
     export_dir, _n = run_stage1_collection(
-        ws, uni, work_dir, ("en", "fr"), max_pages, max_depth, client
+        ws, uni, work_dir, ("en", "fr"), max_p, max_d, client
     )
     return export_dir
 
@@ -70,14 +78,12 @@ def _load_dicts(
                 loaded[lang] = adapter.fetch_dictionary(lang, loc, m_store)
             except Exception:  # noqa: BLE001
                 continue
-        else:
-            for root in (Path.cwd(), base_dir):
-                fp = root / loc
-                if fp.is_file():
-                    data = json.loads(fp.read_text(encoding="utf-8"))
-                    if isinstance(data, dict):
-                        loaded[lang] = {str(k): str(v) for k, v in data.items()}
-                    break
+            continue
+        for root in (Path.cwd(), base_dir):
+            if (fp := root / loc).is_file():
+                if isinstance(data := json.loads(fp.read_text(encoding="utf-8")), dict):
+                    loaded[lang] = {str(k): str(v) for k, v in data.items()}
+                break
     return loaded
 
 
@@ -87,15 +93,10 @@ def _ingest_github_dir(
     adapter = HttpxJsonAdapter()
     try:
         dicts = _load_dicts(spec.dict_lookup, Path.cwd(), adapter)
-        preset = JsonCollectionPreset(
-            name=spec.repo,
-            discovery=GithubDirectoryConfig(
-                repo=spec.repo, path=spec.path, ref=spec.ref, pattern=spec.pattern
-            ),
-        )
-        svc = JsonCollectionService(
-            adapter=adapter, manifest=ManifestStore(work_dir / "github_manifest.json")
-        )
+        disc = GithubDirectoryConfig(spec.repo, spec.path, spec.ref, spec.pattern)
+        preset = JsonCollectionPreset(name=spec.repo, discovery=disc)
+        m_store = ManifestStore(work_dir / "github_manifest.json")
+        svc = JsonCollectionService(adapter=adapter, manifest=m_store)
         for doc in svc.run(preset).documents:
             archive.add_document(
                 {"name": doc.name, "source_url": doc.source_url, "data": doc.data},
@@ -112,19 +113,19 @@ def _ingest_local_dir(
     dicts = _load_dicts(spec.dict_lookup, base_dir)
     folder = Path(spec.path)
     if not folder.is_absolute():
-        cand = Path.cwd() / folder
-        folder = cand if cand.exists() else (base_dir / folder)
+        folder = (
+            (Path.cwd() / folder)
+            if (Path.cwd() / folder).exists()
+            else (base_dir / folder)
+        )
     if not folder.is_dir():
         return
     is_diag = "dialogue_graph" in spec.modalities
-    iterator = (
-        folder.glob(spec.pattern) if "/" not in spec.pattern else folder.rglob("*")
-    )
-    for fp in sorted(iterator):
-        if not fp.is_file() or not fnmatch.fnmatch(fp.name, spec.pattern):
-            continue
-        raw_txt = fp.read_text(encoding="utf-8", errors="replace")
-        for doc in expand_local_file_docs(fp, raw_txt, is_diag):
-            archive.add_document(
-                doc, source_modalities=spec.modalities, dictionaries=dicts
-            )
+    it = folder.glob(spec.pattern) if "/" not in spec.pattern else folder.rglob("*")
+    for fp in sorted(it):
+        if fp.is_file() and fnmatch.fnmatch(fp.name, spec.pattern):
+            raw_txt = fp.read_text(encoding="utf-8", errors="replace")
+            for doc in expand_local_file_docs(fp, raw_txt, is_diag):
+                archive.add_document(
+                    doc, source_modalities=spec.modalities, dictionaries=dicts
+                )

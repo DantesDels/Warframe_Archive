@@ -18,18 +18,25 @@ _NAV_LINE = re.compile(r"^(home|menu|search|skip to content|back to top)$", re.I
 class CleanStage:
     name = "clean"
 
-    def run(self, items: list[PipelineItem],
-            _ctx: PipelineContext) -> list[PipelineItem]:
+    def run(
+        self, items: list[PipelineItem], _ctx: PipelineContext
+    ) -> list[PipelineItem]:
         for item in items:
             if not item.accepted:
                 continue
-            text = readable_text(item.page)
-            text = _strip_boilerplate(text)
-            text = "\n".join(line.rstrip() for line in text.splitlines())
-            text = re.sub(r"\n{3,}", "\n\n", text)
-            text = text.strip()
+            ctype = str(getattr(item.page, "content_type", "") or "").lower()
+            raw_content = str(item.page.content or "").strip()
+            is_json = "json" in ctype or (
+                raw_content.startswith(("{", "[")) and raw_content.endswith(("}", "]"))
+            )
+            if is_json:
+                text = raw_content
+            else:
+                text = _strip_boilerplate(readable_text(item.page))
+                text = "\n".join(line.rstrip() for line in text.splitlines())
+                text = re.sub(r"\n{3,}", "\n\n", text).strip()
             item.page.content = text
-            if len(text) < 10:
+            if len(text) < 2 if is_json else len(text) < 10:
                 item.accepted = False
                 item.reason = "contenu vide ou boilerplate apres nettoyage"
         return items

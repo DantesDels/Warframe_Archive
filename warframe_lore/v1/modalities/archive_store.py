@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..graph_engine.triage.filters import is_noise_document
+from ..scraper.collect.wikitext.sanitize import sanitize_wikitext
 from ..scraper.storage import read_json, write_json
 from .archive_helpers import (
     extract_subject_keys,
@@ -36,15 +38,12 @@ class RawArchiveEntry:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> RawArchiveEntry:
+        eid = str(raw.get("entry_id") or raw.get("id") or "")
+        skeys = [str(k) for k in (raw.get("subject_keys") or [])]
         return cls(
-            entry_id=str(raw.get("entry_id") or raw.get("id") or ""),
-            title=str(raw.get("title") or ""),
-            modality=classify_document_modality(raw),
-            text=str(raw.get("text") or ""),
-            url=str(raw.get("url") or ""),
-            source_id=str(raw.get("source_id") or ""),
-            category=str(raw.get("category") or ""),
-            subject_keys=[str(k) for k in (raw.get("subject_keys") or [])],
+            eid, str(raw.get("title") or ""), classify_document_modality(raw),
+            str(raw.get("text") or ""), str(raw.get("url") or ""),
+            str(raw.get("source_id") or ""), str(raw.get("category") or ""), skeys,
         )
 
 
@@ -57,9 +56,7 @@ class RawArchiveStore:
         self.dialogue_graphs: list[DialogueGraph] = []
 
     def add_document(
-        self,
-        doc: dict[str, Any],
-        *,
+        self, doc: dict[str, Any], *,
         source_modalities: list[str] | None = None,
         dictionaries: dict[str, dict[str, str]] | None = None,
     ) -> None:
@@ -72,25 +69,20 @@ class RawArchiveStore:
         url = str(doc.get("url") or doc.get("page_url") or doc.get("source_url") or "")
         src_id = str(doc.get("sourceId") or doc.get("source_id") or doc_id)
         if mod == "dialogue_graph":
-            payload = (
-                doc.get("dialogue_graph")
-                or doc.get("data")
-                or try_parse_inline_json(doc)
+            raw_dg = doc.get("dialogue_graph") or doc.get("data")
+            dgraph = normalize_dialogue_payload(
+                raw_dg or try_parse_inline_json(doc),
+                name=title, source_id=src_id, source_url=url, dictionaries=dictionaries,
             )
-            graph = normalize_dialogue_payload(
-                payload, name=title, source_id=src_id,
-                source_url=url, dictionaries=dictionaries,
-            )
-            if graph is not None:
-                self.dialogue_graphs.append(graph)
+            if dgraph is not None:
+                self.dialogue_graphs.append(dgraph)
                 return
-        text = str(doc.get("content_markdown") or doc.get("content") or "").strip()
-        if not text:
+        raw_txt = str(doc.get("content_markdown") or doc.get("content") or "").strip()
+        text, cat = sanitize_wikitext(raw_txt), str(doc.get("category") or "")
+        if not text or is_noise_document(title, url, text, cat):
             return
-        cat = str(doc.get("category") or "")
-        entry = RawArchiveEntry(
-            doc_id, title, mod, text, url, src_id, cat, extract_subject_keys(title, cat)
-        )
+        keys = extract_subject_keys(title, cat)
+        entry = RawArchiveEntry(doc_id, title, mod, text, url, src_id, cat, keys)
         self.entries.append(entry)
 
     def save(self) -> None:
@@ -101,27 +93,41 @@ class RawArchiveStore:
         (mod_dir / "raw_archives.jsonl").write_text(
             "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
         )
-        write_json(
-            mod_dir / "dialogue_graphs.json",
-            [g.to_dict() for g in self.dialogue_graphs],
-        )
+        graphs = [g.to_dict() for g in self.dialogue_graphs]
+        write_json(mod_dir / "dialogue_graphs.json", graphs)
 
     @classmethod
     def load_or_build(cls, export_dir: Path | str) -> RawArchiveStore:
         """Load persisted modalities or hydrate intact docs from ``export_dir``."""
-        root = Path(export_dir)
-        store = cls(root)
-        arch_path = root / "modalities" / "raw_archives.jsonl"
-        diag_path = root / "modalities" / "dialogue_graphs.json"
-        if arch_path.is_file() or diag_path.is_file():
-            if arch_path.is_file():
-                for ln in arch_path.read_text(encoding="utf-8").splitlines():
-                    if ln.strip():
-                        store.entries.append(RawArchiveEntry.from_dict(json.loads(ln)))
-            for raw_g in read_json(diag_path, []) or []:
+        root, store = Path(export_dir), cls(export_dir)
+        arch_p = root / "modalities" / "raw_archives.jsonl"
+        diag_p = root / "modalities" / "dialogue_graphs.json"
+        if arch_p.is_file() or diag_p.is_file():
+            rows = (
+                arch_p.read_text(encoding="utf-8").splitlines()
+                if arch_p.is_file() else []
+            )
+            for ln in rows:
+                if ln.strip():
+                    store._ingest_persisted_row(json.loads(ln))
+            for raw_g in read_json(diag_p, []) or []:
                 if isinstance(raw_g, dict):
                     store.dialogue_graphs.append(DialogueGraph.from_dict(raw_g))
             return store
         for doc in iter_raw_export_docs(root):
             store.add_document(doc)
         return store
+
+    def _ingest_persisted_row(self, raw_row: dict[str, Any]) -> None:
+        e = RawArchiveEntry.from_dict(raw_row)
+        if e.modality == "dialogue_graph":
+            dg = normalize_dialogue_payload(
+                try_parse_inline_json({"content": e.text}),
+                name=e.title or e.entry_id, source_id=e.source_id, source_url=e.url,
+            )
+            if dg is not None:
+                self.dialogue_graphs.append(dg)
+                return
+        e.text = sanitize_wikitext(e.text)
+        if e.text and not is_noise_document(e.title, e.url, e.text, e.category):
+            self.entries.append(e)

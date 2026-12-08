@@ -31,10 +31,12 @@ def lookup_node_text(
         if val := str(item.get(field) or "").strip():
             return _CLEAN_TAG_RE.sub("", val).strip()
     loc_tag = str(item.get("LocTag") or item.get("loc_tag") or "").strip()
-    for lang in ((*langs, *dicts.keys()) if loc_tag else ()):
+    for lang in (*langs, *dicts.keys()) if loc_tag else ():
         if val := str((dicts.get(lang) or {}).get(loc_tag) or "").strip():
             return _CLEAN_TAG_RE.sub("", val).strip()
-    return str(item.get("Content") or "").strip()
+    if content := str(item.get("Content") or "").strip():
+        return content
+    return loc_tag.rsplit("/", 1)[-1].replace("_", " ").strip() if loc_tag else ""
 
 
 def infer_speaker(item: dict[str, Any], default_actor: str, kind: str) -> str:
@@ -51,10 +53,8 @@ def infer_speaker(item: dict[str, Any], default_actor: str, kind: str) -> str:
 
 
 def convert_dialogue_node(
-    item: dict[str, Any],
-    actor: str,
-    dicts: dict[str, dict[str, str]],
-    langs: tuple[str, ...],
+    item: dict[str, Any], actor: str,
+    dicts: dict[str, dict[str, str]], langs: tuple[str, ...],
 ) -> tuple[DialogueNode | None, str]:
     """Convert one raw node dictionary into ``(DialogueNode, optional_start_title)``."""
     raw_id = item.get("Id") if "Id" in item else item.get("id", item.get("pid"))
@@ -92,17 +92,21 @@ def convert_dialogue_node(
             if tgt not in out:
                 out.append(tgt)
     node = DialogueNode(
-        nid, infer_speaker(item, actor, kind), lookup_node_text(item, dicts, langs),
-        kind, list(dict.fromkeys(out)), choices, conds, deltas,
+        nid,
+        infer_speaker(item, actor, kind),
+        lookup_node_text(item, dicts, langs),
+        kind,
+        list(dict.fromkeys(out)),
+        choices,
+        conds,
+        deltas,
     )
     return node, start_title
 
 
 def _append_condition_branches(
-    item: dict[str, Any],
-    conds: list[str],
-    choices: list[DialogueChoice],
-    out: list[str],
+    item: dict[str, Any], conds: list[str],
+    choices: list[DialogueChoice], out: list[str],
 ) -> None:
     expr = str(item.get("Content") or item.get("condition") or "Condition")
     conds.append(expr)

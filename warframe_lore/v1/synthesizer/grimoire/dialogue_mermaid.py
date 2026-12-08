@@ -8,6 +8,7 @@ from ...modalities.dialogue_models import DialogueConversation, DialogueNode
 from .dialogue_transcript import (
     render_conversation_transcript,
     render_mermaid_block,
+    safe_mermaid_id,
     sanitize_mermaid_text,
 )
 
@@ -83,7 +84,9 @@ class DialogueMermaidRenderer:
                 if tgt in kept_set and tgt != hid and key not in seen_edges:
                     seen_edges.add(key)
                     arrow = f'-->|"{lbl}"|' if lbl else "-->"
-                    lines.append(f"    N_{hid} {arrow} N_{tgt}")
+                    lines.append(
+                        f"    {safe_mermaid_id(hid)} {arrow} {safe_mermaid_id(tgt)}"
+                    )
         return "\n".join(lines)
 
     def render_conversation_section(self, convo: DialogueConversation) -> str:

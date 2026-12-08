@@ -14,11 +14,9 @@ from ..scraper.ports.outbound.llm import LlmPort
 from .autolink import autolink
 from .domains import NARRATIVE_TOKEN, inject_llm_narrative, prefetch_batched_narratives
 from .frontmatter import render_frontmatter
-from .grimoire.archive_callouts import (
-    inject_enrichment_blocks,
-    plan_digest_and_match,
-)
+from .grimoire.archive_callouts import inject_enrichment_blocks, plan_digest_and_match
 from .grimoire.deep_rag_writer import DeepRagSectionWriter
+from .grimoire.dialogue_plans import unmatched_dialogue_plans
 from .manifest import content_hash, is_locked, load_manifest, save_manifest
 from .planning import NotePlan, build_plans
 from .ports import VaultExporterPort
@@ -56,29 +54,33 @@ class ObsidianSynthesizer:
         if plan.relative_path.endswith(".canvas"):
             self.exporter.write_note(plan.relative_path, plan.body)
             return
-        prose = prefetched
-        if prose is None and deep_writer is not None and plan.narrative_context:
+        refs, prose = plan.referenced_sources, prefetched
+        n_ctx, names = plan.narrative_context, plan.search_names
+        if prose is None and deep_writer is not None and n_ctx:
+            etype = plan.entity_type or "concept"
             prose = deep_writer.synthesize_entity_sections(
-                plan.entity_type or "concept", plan.search_names, plan.narrative_context
+                etype, names, n_ctx, referenced_sources=refs
             )
-        rendered = inject_llm_narrative(
-            plan.body, None, plan.narrative_context, prefetched=prose
+        rendered = inject_llm_narrative(plan.body, None, n_ctx, prefetched=prose)
+        rendered = inject_enrichment_blocks(
+            rendered, names, self.retriever, referenced_sources=refs
         )
-        rendered = inject_enrichment_blocks(rendered, plan.search_names, self.retriever)
+        bp = self.blueprint
         body = (
-            autolink(rendered, graph.entities.values(), plan.self_name)
-            if plan.apply_autolink
-            else rendered
+            autolink(
+                rendered, graph.entities.values(), plan.self_name,
+                stopwords=bp.linker_stopwords,
+                case_sensitive_max_len=bp.linker_case_sensitive_max_len,
+            )
+            if plan.apply_autolink else rendered
         )
-        fields = {"locked": False, **plan.fields, "content_hash": digest}
-        self.exporter.write_note(
-            plan.relative_path, render_frontmatter(fields) + "\n" + body
+        fm = render_frontmatter(
+            {"locked": False, **plan.fields, "content_hash": digest}
         )
+        self.exporter.write_note(plan.relative_path, f"{fm}\n{body}")
 
     def synthesize(
-        self,
-        graph: KnowledgeGraph,
-        *,
+        self, graph: KnowledgeGraph, *,
         on_progress: Callable[[int, int], None] | None = None,
         stop_event: Event | None = None,
     ) -> SynthesisReport:
@@ -86,11 +88,13 @@ class ObsidianSynthesizer:
         report, manifest = SynthesisReport(), load_manifest(self.exporter)
         new_manifest: dict[str, str] = {}
         to_write: list[tuple[NotePlan, str]] = []
-        for plan in build_plans(graph, self.blueprint):
+        base = build_plans(graph, self.blueprint)
+        extra = unmatched_dialogue_plans(base, self.retriever, self.blueprint)
+        for plan in [*base, *extra]:
             rel, prev_h = plan.relative_path, manifest.get(plan.relative_path, "")
             digest, same = plan_digest_and_match(
-                content_hash(plan.payload), plan.search_names,
-                self.depth_mode, self.retriever, prev_h,
+                content_hash(plan.payload), plan.search_names, self.depth_mode,
+                self.retriever, prev_h, referenced_sources=plan.referenced_sources,
             )
             existing = self.exporter.read_note(rel)
             if existing is not None and is_locked(existing):
@@ -107,9 +111,8 @@ class ObsidianSynthesizer:
         for idx, (plan, digest) in enumerate(to_write, start=1):
             if on_progress is not None:
                 on_progress(idx, len(to_write))
-            self._write_plan(
-                plan, digest, graph, prefetched.get(plan.relative_path), deep_writer
-            )
+            pref = prefetched.get(plan.relative_path)
+            self._write_plan(plan, digest, graph, pref, deep_writer)
             new_manifest[plan.relative_path] = digest
             report.written.append(plan.relative_path)
         save_manifest(self.exporter, new_manifest)
@@ -124,8 +127,7 @@ class ObsidianSynthesizer:
                 narrator_persona=self.narrator_persona, max_workers=self.max_workers,
             )
         items = [
-            (p.relative_path, p.narrative_context)
-            for p, _d in to_write
+            (p.relative_path, p.narrative_context) for p, _d in to_write
             if NARRATIVE_TOKEN in p.body and p.narrative_context
         ]
         pref = prefetch_batched_narratives(items, use_llm, max_workers=self.max_workers)

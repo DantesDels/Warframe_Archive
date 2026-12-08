@@ -14,18 +14,13 @@ from .wiki.endpoints import resolve_api
 from .wiki.listing import is_category_title, mainpage_links
 from .wiki.search import search_titles, titles_for_categories, titles_for_tags
 
-_ROOT_TITLES = frozenset({
-    "",
-    "main page",
-    "accueil",
-    "home",
-    "index",
-    "wiki",
-    "w",
-})
-
-
+_ROOT_TITLES = frozenset({"", "main page", "accueil", "home", "index", "wiki", "w"})
 _CDN_HOST_HINTS = ("nocookie.net", "images.", "img.", "static.", "vignette.")
+_DEFAULT_LORE_CATEGORIES = [
+    "Lore", "Story", "Quests", "Quest", "Timeline", "History",
+    "Characters", "Factions", "Organizations", "World",
+    "Locations", "Glossary", "Terminology",
+]
 
 
 class MediaWikiConnector:
@@ -39,7 +34,8 @@ class MediaWikiConnector:
             return False
         return (
             str(source.get("kind", "")).lower() == "wiki"
-            or "wiki" in host or parsed.path.rstrip("/").endswith("/api.php")
+            or "wiki" in host
+            or parsed.path.rstrip("/").endswith("/api.php")
         )
 
     def collect(
@@ -59,16 +55,6 @@ class MediaWikiConnector:
         return _fetch_in_batches(ctx, api, titles[:max_pages]) or _fallback(ctx, url)
 
 
-_DEFAULT_LORE_CATEGORIES = [
-    "Lore",
-    "Quest",
-    "Quests",
-    "Characters",
-    "Factions",
-    "Quotes",
-]
-
-
 def _discover_titles(
     ctx: ConnectorContext, api: str, source: dict[str, Any],
     target: str, main_page: str, max_pages: int,
@@ -76,7 +62,13 @@ def _discover_titles(
     query = parse_qs(urlparse(str(source.get("location", ""))).query)
     if srsearch := str((query.get("srsearch") or [""])[0]).strip():
         return search_titles(ctx, api, srsearch, max_pages)
-    cats = [str(c) for c in (source.get("categories") or []) if str(c).strip()]
+    raw_c = (
+        source.get("categories")
+        or source.get("priority_categories")
+        or ctx.limits.get("priority_categories")
+        or []
+    )
+    cats = [str(c) for c in raw_c if str(c).strip()]
     if is_category_title(target) and target not in cats:
         cats.insert(0, target)
     depth = max(0, int(ctx.limits.get("max_depth", 2)))
@@ -88,8 +80,8 @@ def _discover_titles(
     prefix = str(source.get("prefix") or "")
     titles: list[str] = []
     if not prefix:
-        lore = _DEFAULT_LORE_CATEGORIES
-        if titles := titles_for_categories(ctx, api, lore, max_pages, 1):
+        def_cats = _DEFAULT_LORE_CATEGORIES
+        if titles := titles_for_categories(ctx, api, def_cats, max_pages, 1):
             return titles[:max_pages]
         for link in mainpage_links(ctx, api, main_page, min(max_pages, 200)):
             if link not in titles:
@@ -120,27 +112,22 @@ def _fetch_in_batches(
 
 
 def _title_from_url(parsed: ParseResult) -> str:
-    title_values = parse_qs(parsed.query).get("title", [])
-    if title_values:
-        return unquote(str(title_values[0])).replace("_", " ").strip()
+    if vals := parse_qs(parsed.query).get("title", []):
+        return unquote(str(vals[0])).replace("_", " ").strip()
     path = parsed.path.rstrip("/")
-    if not path or path.endswith("/api.php"):
-        return ""
-    return unquote(path.rsplit("/", 1)[-1]).replace("_", " ").strip()
+    return "" if (not path or path.endswith("/api.php")) else unquote(
+        path.rsplit("/", 1)[-1]
+    ).replace("_", " ").strip()
 
 
 def _is_specific_article(target: str, main_page: str) -> bool:
     low = target.strip().lower()
-    if low in _ROOT_TITLES or low == main_page.strip().lower():
-        return False
-    return not is_category_title(target)
+    is_root = low in _ROOT_TITLES or low == main_page.strip().lower()
+    return not is_root and not is_category_title(target)
 
 
 def _fallback(ctx: ConnectorContext, url: str) -> list[CollectedPage]:
     if "/api.php" in url.lower():
         return []
-    limits = {**ctx.limits, "max_pages_per_source": 1}
-    single = ConnectorContext(
-        client=ctx.client, limits=limits, capabilities=ctx.capabilities
-    )
-    return collect_html(url, single)
+    lim = {**ctx.limits, "max_pages_per_source": 1}
+    return collect_html(url, ConnectorContext(ctx.client, lim, ctx.capabilities))

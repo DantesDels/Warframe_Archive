@@ -51,8 +51,15 @@ _MEDIA_FEED_TOKENS = (
 )
 _DIALOGUE_GRAPH_TOKENS = (
     ".dialogue.json",
+    "dialogue_rom",
     "startdialoguenode",
     "playerchoicedialoguenode",
+    "checkbooleandialoguenode",
+    "chemistrydialoguenode",
+    "/dialoguenode",
+    '"loctag"',
+    '"truenodes"',
+    '"falsenodes"',
 )
 
 
@@ -74,12 +81,12 @@ def classify_document_modality(
     title = str(doc.get("title") or doc.get("page_title") or "").lower()
     cat = str(doc.get("category") or "").lower()
     body_head = str(doc.get("content_markdown") or doc.get("content") or "")[
-        :600
+        :8_000
     ].lower()
     combined = f"{url} {title} {cat}"
 
     if isinstance(doc.get("dialogue_graph"), (dict, list)) or any(
-        tok in url or tok in body_head for tok in _DIALOGUE_GRAPH_TOKENS
+        tok in url or tok in title or tok in body_head for tok in _DIALOGUE_GRAPH_TOKENS
     ):
         return "dialogue_graph"
     if any(tok in combined for tok in _PRIMARY_ARCHIVE_TOKENS):

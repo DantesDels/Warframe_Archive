@@ -8,47 +8,218 @@ from urllib.parse import unquote, urljoin, urlparse
 
 from .language import detect_url_locale, is_url_language_allowed
 
-_LOCALE_SEGMENTS = frozenset({
-    "en", "fr", "de", "es", "it", "pt", "ru", "ja", "ko", "zh", "pl", "nl",
-})
+_LOCALE_SEGMENTS = frozenset(
+    {
+        "en",
+        "fr",
+        "de",
+        "es",
+        "it",
+        "pt",
+        "ru",
+        "ja",
+        "ko",
+        "zh",
+        "pl",
+        "nl",
+    }
+)
 _CDN_ASSET_HOSTS = (
-    "nocookie.net", "images.wikia.com", "static.wikia.com",
+    "nocookie.net",
+    "images.wikia.com",
+    "static.wikia.com",
+    "cdn.",
+    "assets.",
 )
 GENERALIST_DOMAINS = (
-    "wikipedia.org", "wikimedia.org", "wikidata.org", "wiktionary.org",
-    "youtube.com", "youtu.be", "reddit.com", "github.com", "gitlab.com",
-    "archive.org", "steamcommunity.com", "steampowered.com", "twitter.com",
-    "x.com", "facebook.com", "instagram.com", "twitch.tv", "discord.com",
-    "discord.gg", "apple.com", "deezer.com", "spotify.com", "microsoft.com",
-    "playstation.com", "nintendo.com", "google.com", "developpez.com",
-    "radiofrance.fr", "europa.eu", "froala.com",
+    "wikipedia.org",
+    "wikimedia.org",
+    "wikidata.org",
+    "wiktionary.org",
+    "youtube.com",
+    "youtu.be",
+    "reddit.com",
+    "github.com",
+    "gitlab.com",
+    "archive.org",
+    "steamcommunity.com",
+    "steampowered.com",
+    "twitter.com",
+    "x.com",
+    "facebook.com",
+    "instagram.com",
+    "twitch.tv",
+    "discord.com",
+    "discord.gg",
+    "apple.com",
+    "deezer.com",
+    "spotify.com",
+    "microsoft.com",
+    "playstation.com",
+    "nintendo.com",
+    "google.com",
+    "developpez.com",
+    "radiofrance.fr",
+    "europa.eu",
+    "froala.com",
 )
 _WIKI_META_TOKENS = (
-    "/wiki/special:", "/wiki/spécial:", "/wiki/sp%c3%a9cial:",
-    "/wiki/talk:", "/wiki/discussion:", "/wiki/discussion_",
-    "/wiki/portal:", "/wiki/portail:", "/wiki/projet:", "/wiki/project:",
-    "/wiki/category:", "/wiki/catégorie:", "/wiki/cat%c3%a9gorie:",
-    "/wiki/file:", "/wiki/fichier:", "/wiki/help:", "/wiki/aide:",
-    "/wiki/wikipedia:", "/wiki/wikipédia:", "/wiki/template:", "/wiki/modèle:",
-    "/pulls", "/issues", "/forks", "/security", "/insights", "/pulse",
-    "/projects", "/actions", "/activity", "/branches", "/tags", "/commits/",
-    "/custom-properties", "/contact/report-content", "/tree/master/.",
-    "/tree/main/.", "/blob/master/.", "/blob/main/.", "/dockerfile",
-    "/docker-compose", "/requirements.txt", "/eslint.config", "/nyc.config",
-    "/license", "/contributing.md", ".bat", ".py", ".ts", ".mjs",
+    "/wiki/special:",
+    "/wiki/spécial:",
+    "/wiki/sp%c3%a9cial:",
+    "/wiki/talk:",
+    "/wiki/discussion:",
+    "/wiki/discussion_",
+    "/wiki/portal:",
+    "/wiki/portail:",
+    "/wiki/projet:",
+    "/wiki/project:",
+    "/wiki/category:",
+    "/wiki/catégorie:",
+    "/wiki/cat%c3%a9gorie:",
+    "/wiki/file:",
+    "/wiki/fichier:",
+    "/wiki/help:",
+    "/wiki/aide:",
+    "/wiki/wikipedia:",
+    "/wiki/wikipédia:",
+    "/wiki/template:",
+    "/wiki/modèle:",
+    "/pulls",
+    "/issues",
+    "/forks",
+    "/security",
+    "/insights",
+    "/pulse",
+    "/projects",
+    "/actions",
+    "/activity",
+    "/branches",
+    "/tags",
+    "/commits/",
+    "/custom-properties",
+    "/contact/report-content",
+    "/tree/master/.",
+    "/tree/main/.",
+    "/blob/master/.",
+    "/blob/main/.",
+    "/dockerfile",
+    "/docker-compose",
+    "/requirements.txt",
+    "/eslint.config",
+    "/nyc.config",
+    "/license",
+    "/contributing.md",
+    ".bat",
+    ".py",
+    ".ts",
+    ".mjs",
 )
 NOISE_PATH_SEGMENTS = (
-    "/login", "/signin", "/sign-in", "/signup", "/sign-up", "/register",
-    "/logout", "/cart", "/checkout", "/shop", "/store", "/account",
-    "/promocode", "/promo-code", "/download", "/privacy", "/terms",
-    "/cookies", "/cookie", "/oauth", "/auth", "/pricing", "/billing",
-    "/password", "/resetpassword", "/subscribe", "/unsubscribe", "/products/",
-    "/collections/", "/pages/sizing", "/pages/shipping", "/pages/policies",
-    "/pages/contact", "/.well-known/", "/change_language/", "/theming_assets/",
-    "/related/click", "/requests/new", "/subscription.html", "/attachment.php",
-    "/twitch/link_action", "/user/", "/users/", "/zendesk", "/supporter-packs",
-    "/steamworkshop", "/crossprogression", "/mobile", "/android", "/ios", "$",
-    "action=edit", ".oembed", ".atom", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/register",
+    "/logout",
+    "/cart",
+    "/checkout",
+    "/shop",
+    "/store",
+    "/account",
+    "/promocode",
+    "/promo-code",
+    "/download",
+    "/privacy",
+    "/terms",
+    "/cookies",
+    "/cookie",
+    "/oauth",
+    "/auth",
+    "/pricing",
+    "/billing",
+    "/password",
+    "/resetpassword",
+    "/subscribe",
+    "/unsubscribe",
+    "/products/",
+    "/collections/",
+    "/pages/sizing",
+    "/pages/shipping",
+    "/pages/policies",
+    "/pages/contact",
+    "/.well-known/",
+    "/change_language/",
+    "/theming_assets/",
+    "/related/click",
+    "/requests/new",
+    "/subscription.html",
+    "/attachment.php",
+    "/twitch/link_action",
+    "/user/",
+    "/users/",
+    "/zendesk",
+    "/supporter-packs",
+    "/patch-notes",
+    "/patch_notes",
+    "/hotfix",
+    "/changelog",
+    "/release-notes",
+    "/merch",
+    "/giveaway",
+    "/twitch-drops",
+    "/access",
+    "/season-pass",
+    "/steamworkshop",
+    "/crossprogression",
+    "/mobile",
+    "/android",
+    "/ios",
+    "$",
+    "action=edit",
+    ".oembed",
+    ".atom",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+)
+CORE_LORE_PATH_TOKENS = (
+    "/lore",
+    "/story",
+    "/quest",
+    "/quests",
+    "/history",
+    "/timeline",
+    "/chronology",
+    "/character",
+    "/characters",
+    "/faction",
+    "/factions",
+    "/politic",
+    "/empire",
+    "/world",
+    "/universe",
+    "/codex",
+    "/archive",
+    "/glossary",
+    "/lexicon",
+    "/concept",
+)
+SATELLITE_PATH_TOKENS = (
+    "/news",
+    "/media",
+    "/community",
+    "/guide",
+    "/faq",
+    "/forum",
+    "/video",
+    "/gallery",
+    "/trivia",
+    "/quotes",
+    "/events/",
 )
 _LINK_TAG_RE = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
 _REL_ALT_RE = re.compile(r"""rel\s*=\s*["'][^"']*alternate[^"']*["']""", re.IGNORECASE)
@@ -72,11 +243,9 @@ def keep_crawl_url(
     parsed = urlparse(url)
     if any(cdn in parsed.netloc.lower() for cdn in _CDN_ASSET_HOSTS):
         return False
-    if allowed_languages is not None:
-        langs: Any = allowed_languages
-    else:
-        seed_loc = detect_url_locale(seed_url)
-        langs = ("en", seed_loc) if seed_loc and seed_loc != "en" else ("en",)
+    sl = detect_url_locale(seed_url)
+    def_langs = ("en", sl) if sl and sl != "en" else ("en",)
+    langs: Any = allowed_languages if allowed_languages is not None else def_langs
     if not is_url_language_allowed(url, langs):
         return False
     path = parsed.path.lower().rstrip("/") or "/"
@@ -84,8 +253,8 @@ def keep_crawl_url(
     seed_target = ""
     if seed_url and seed_url != url:
         sp = urlparse(seed_url)
-        base_p = sp.path.lower().rstrip("/") or "/"
-        seed_target = f"{base_p}?{sp.query.lower()}" if sp.query else base_p
+        bp = sp.path.lower().rstrip("/") or "/"
+        seed_target = f"{bp}?{sp.query.lower()}" if sp.query else bp
     pref = "/" + prefix.strip().strip("/").lower() if prefix.strip() else ""
     if pref and not (path == pref or path.startswith(f"{pref}/")):
         return False
@@ -98,13 +267,12 @@ def extract_alternate_feeds(html: str, base_url: str) -> list[str]:
     out: list[str] = []
     for match in _LINK_TAG_RE.finditer(html):
         tag = match.group(0)
-        low = tag.lower()
         if not _REL_ALT_RE.search(tag) or not any(
-            tok in low for tok in ("rss", "atom", "xml")
+            t in tag.lower() for t in ("rss", "atom", "xml")
         ):
             continue
-        href_match = _HREF_ATTR_RE.search(tag)
-        href = urljoin(base_url, href_match.group(1).strip()) if href_match else ""
+        hm = _HREF_ATTR_RE.search(tag)
+        href = urljoin(base_url, hm.group(1).strip()) if hm else ""
         if href.startswith(("http://", "https://")) and href not in out:
             out.append(href)
     return out
@@ -125,15 +293,13 @@ def matches_universe_topic(
     url: str, title: str = "", keywords: list[str] | tuple[str, ...] = ()
 ) -> bool:
     """Return True when ``url`` or ``title`` explicitly matches universe keywords."""
-    decoded_url = unquote(str(url or "")).lower()
-    if any(tok in decoded_url for tok in _WIKI_META_TOKENS):
+    decoded = unquote(str(url or "")).lower()
+    if any(tok in decoded for tok in _WIKI_META_TOKENS):
         return False
-    needles = [
-        str(k).strip().lower() for k in keywords if len(str(k).strip()) >= 3
-    ]
+    needles = [str(k).strip().lower() for k in keywords if len(str(k).strip()) >= 3]
     if not needles:
         return True
-    parsed = urlparse(decoded_url)
+    parsed = urlparse(decoded)
     hay = f"{parsed.path} {parsed.query} {unquote(str(title or '')).lower()}"
     hay_norm = re.sub(r"[_\-/+.,:;!?()\[\]]+", " ", hay)
     return any(n in hay or n in hay_norm for n in needles)
@@ -148,9 +314,19 @@ def matches_topic_tags(tags: list[str] | tuple[str, ...], *texts: str) -> bool:
     return any(needle in haystack for needle in needles)
 
 
+def crawl_url_priority(
+    url: str, priority_tokens: list[str] | tuple[str, ...] = ()
+) -> int:
+    """Score a crawl candidate URL so core lore pages run before satellites."""
+    low = unquote(str(url or "")).lower()
+    score = 4 if any(t.lower() in low for t in priority_tokens if t) else 0
+    score += 3 if any(tok in low for tok in CORE_LORE_PATH_TOKENS) else 0
+    return score - (2 if any(tok in low for tok in SATELLITE_PATH_TOKENS) else 0)
+
+
 def allow_child_crawl(
-    url: str, seed_url: str, limits: dict[str, Any],
-    *, prefix: str = "", extra_excludes: tuple[str, ...] = (), title: str = "",
+    url: str, seed_url: str, limits: dict[str, Any], *,
+    prefix: str = "", extra_excludes: tuple[str, ...] = (), title: str = "",
 ) -> bool:
     """Enforce generalist-domain topic guard, language filter and path rules."""
     raw_kw = limits.get("universe_keywords") or limits.get("topic_tags") or []

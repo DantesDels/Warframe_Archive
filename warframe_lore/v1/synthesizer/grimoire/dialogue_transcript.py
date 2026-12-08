@@ -8,6 +8,13 @@ from collections import deque
 from ...modalities.dialogue_models import DialogueConversation, DialogueNode
 
 _UNSAFE_CHARS_RE = re.compile(r'["\[\]\{\}\(\)\|<>#`]+')
+_UNSAFE_ID_RE = re.compile(r"[^A-Za-z0-9_]")
+
+
+def safe_mermaid_id(raw_id: str) -> str:
+    """Turn an arbitrary dialogue node ID into a valid Mermaid identifier."""
+    cleaned = _UNSAFE_ID_RE.sub("_", raw_id).strip("_")
+    return f"N_{cleaned or '0'}"
 
 
 def sanitize_mermaid_text(raw: str, limit: int = 64) -> str:
@@ -22,28 +29,33 @@ def render_mermaid_block(
     hid: str, seq: list[str], nodes: dict[str, DialogueNode]
 ) -> str:
     """Format one compressed speech chain or explicit control node for Mermaid."""
+    mid = safe_mermaid_id(hid)
     first = nodes[seq[0]]
     if len(seq) > 1:
         last = nodes[seq[-1]]
-        t1 = sanitize_mermaid_text(first.text, 34)
-        t2 = sanitize_mermaid_text(last.text, 34)
-        label = f"{first.speaker} ({len(seq)} répliques) : {t1} → {t2}"
-        return f'N_{hid}["{sanitize_mermaid_text(label, 84)}"]'
+        speakers = list(
+            dict.fromkeys(nodes[s].speaker for s in seq if nodes[s].speaker)
+        )
+        spk_lbl = " ↔ ".join(speakers[:2]) if speakers else "Dialogue"
+        t1 = sanitize_mermaid_text(first.text, 32)
+        t2 = sanitize_mermaid_text(last.text, 32)
+        label = f"{spk_lbl} ({len(seq)} répliques) : {t1} → {t2}"
+        return f'{mid}["{sanitize_mermaid_text(label, 84)}"]'
     kind = first.node_kind
     if kind == "start":
-        return f'N_{hid}(["Début : {sanitize_mermaid_text(first.text or hid, 48)}"])'
+        return f'{mid}(["Début : {sanitize_mermaid_text(first.text or hid, 48)}"])'
     if kind == "condition":
         cond = ", ".join(first.conditions) or first.text or "Condition"
-        return f'N_{hid}{{"Condition : {sanitize_mermaid_text(cond, 52)}"}}'
+        return f'{mid}{{"Condition : {sanitize_mermaid_text(cond, 52)}"}}'
     if kind == "delta":
         delta = ", ".join(first.state_deltas) or first.text or "Impact"
-        return f'N_{hid}(["Impact : {sanitize_mermaid_text(delta, 52)}"])'
+        return f'{mid}(["Impact : {sanitize_mermaid_text(delta, 52)}"])'
     if kind == "end":
-        return f'N_{hid}(["Fin de branche"])'
+        return f'{mid}(["Fin de branche"])'
     if kind == "choice":
-        return f'N_{hid}["Choix : {sanitize_mermaid_text(first.text, 56)}"]'
+        return f'{mid}["Choix : {sanitize_mermaid_text(first.text, 56)}"]'
     spk = f"{first.speaker} : " if first.speaker else ""
-    return f'N_{hid}["{sanitize_mermaid_text(spk + first.text, 68)}"]'
+    return f'{mid}["{sanitize_mermaid_text(spk + first.text, 68)}"]'
 
 
 def render_conversation_transcript(convo: DialogueConversation) -> str:

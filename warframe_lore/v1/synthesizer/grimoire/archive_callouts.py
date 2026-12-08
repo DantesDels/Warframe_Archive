@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from ...modalities.archive_store import RawArchiveEntry
 from ...modalities.dialogue_models import DialogueConversation
 from ...modalities.retriever import RawArchiveRetriever
+from ...scraper.collect.wikitext.sanitize import sanitize_wikitext
 from ..manifest import content_hash
 from .dialogue_mermaid import DialogueMermaidRenderer
 
@@ -13,29 +16,40 @@ def render_enrichment_blocks(
     names: list[str],
     retriever: RawArchiveRetriever | None,
     *,
+    referenced_sources: Collection[str] | None = None,
     max_archives: int = 3,
     max_conversations: int = 4,
 ) -> str:
-    """Build verbatim codex/media callouts and DialogueMermaid blocks for ``names``."""
+    """Build strictly scoped codex/media callouts and DialogueMermaid blocks."""
     if retriever is None or not names:
         return ""
     sections: list[str] = []
     primaries = retriever.retrieve_entries(
-        names, modalities=("primary_archive",), top_k=max_archives
+        names,
+        modalities=("primary_archive",),
+        top_k=max_archives,
+        referenced_sources=referenced_sources,
     )
     if primaries:
         sections.extend(["## Archives primaires & Codex (verbatim)", ""])
         for entry in primaries:
             sections.extend([_format_callout("cite", entry), ""])
 
-    medias = retriever.retrieve_entries(names, modalities=("media_feed",), top_k=2)
+    medias = retriever.retrieve_entries(
+        names,
+        modalities=("media_feed",),
+        top_k=2,
+        referenced_sources=referenced_sources,
+    )
     if medias:
         sections.extend(["## Dossiers & Médias officiels", ""])
         for entry in medias:
             sections.extend([_format_callout("info", entry, max_chars=2_400), ""])
 
     convos: list[DialogueConversation] = retriever.retrieve_conversations(
-        names, max_conversations=max_conversations
+        names,
+        max_conversations=max_conversations,
+        referenced_sources=referenced_sources,
     )
     if convos:
         renderer = DialogueMermaidRenderer()
@@ -47,10 +61,16 @@ def render_enrichment_blocks(
 
 
 def inject_enrichment_blocks(
-    rendered: str, names: list[str], retriever: RawArchiveRetriever | None
+    rendered: str,
+    names: list[str],
+    retriever: RawArchiveRetriever | None,
+    *,
+    referenced_sources: Collection[str] | None = None,
 ) -> str:
     """Insert primary archive and dialogue blocks right above the Sources callout."""
-    enrichment = render_enrichment_blocks(names, retriever)
+    enrichment = render_enrichment_blocks(
+        names, retriever, referenced_sources=referenced_sources
+    )
     if not enrichment:
         return rendered
     pos = rendered.rfind("\n> [!cite]- ")
@@ -65,9 +85,13 @@ def plan_digest_and_match(
     depth_mode: str,
     retriever: RawArchiveRetriever | None,
     prev_h: str,
+    *,
+    referenced_sources: Collection[str] | None = None,
 ) -> tuple[str, bool]:
     """Compute archive-aware manifest digest and incremental match flag."""
-    enrich = render_enrichment_blocks(names, retriever)
+    enrich = render_enrichment_blocks(
+        names, retriever, referenced_sources=referenced_sources
+    )
     digest = (
         f"{base_h}:{content_hash({'d': depth_mode, 'e': enrich})[:12]}"
         if (depth_mode != "fast_batch" or enrich)
@@ -86,8 +110,9 @@ def _format_callout(
 ) -> str:
     src = f" ({entry.url})" if entry.url else ""
     lines = [f"> [!{kind}]- {entry.title}{src}"]
-    snippet = entry.text.strip()[:max_chars]
+    clean_body = sanitize_wikitext(entry.text).strip()
+    snippet = clean_body[:max_chars]
     lines.extend(f"> {ln}" if ln.strip() else ">" for ln in snippet.splitlines())
-    if len(entry.text.strip()) > max_chars:
+    if len(clean_body) > max_chars:
         lines.append("> *(… archive tronquée — texte intégral dans RawArchiveStore)*")
     return "\n".join(lines)

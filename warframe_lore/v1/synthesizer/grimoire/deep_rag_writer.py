@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -71,16 +72,22 @@ class DeepRagSectionWriter:
         entity_type: str,
         names: list[str],
         context: dict[str, Any],
+        *,
+        referenced_sources: Collection[str] | None = None,
     ) -> str:
         """Assemble RAG dossier and write section-by-section encyclopedic prose."""
-        dossier = build_rag_dossier(self.retriever, names, context)
+        dossier = build_rag_dossier(
+            self.retriever, names, context, referenced_sources=referenced_sources
+        )
         if (
             self.llm is None
             or not dossier
             or self._authored_count >= self.max_deep_entities
             or not has_llm_budget(self.llm)
         ):
-            return deterministic_deep_fallback(context, self.retriever, names)
+            return deterministic_deep_fallback(
+                context, self.retriever, names, referenced_sources=referenced_sources
+            )
 
         self._authored_count += 1
         agenda = _SECTION_AGENDAS.get(entity_type, _DEFAULT_AGENDA)
@@ -119,7 +126,9 @@ class DeepRagSectionWriter:
         else:
             blocks = [b for item in agenda if (b := _gen_one(item))]
         if not blocks:
-            return deterministic_deep_fallback(context, self.retriever, names)
+            return deterministic_deep_fallback(
+                context, self.retriever, names, referenced_sources=referenced_sources
+            )
         return "\n\n".join(blocks)
 
 

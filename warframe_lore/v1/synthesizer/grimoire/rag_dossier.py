@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 from ...modalities.retriever import RawArchiveRetriever
+from ...scraper.collect.wikitext.sanitize import sanitize_wikitext
+from ...scraper.semantic.models import canonical_key
 from ..domains.llm_writer import deterministic_prose
 
 
@@ -12,8 +15,10 @@ def build_rag_dossier(
     retriever: RawArchiveRetriever | None,
     names: list[str],
     context: dict[str, Any],
+    *,
+    referenced_sources: Collection[str] | None = None,
 ) -> str:
-    """Assemble graph facts, archives and dialogues into one RAG dossier."""
+    """Assemble strictly scoped graph facts, archives and dialogues into a dossier."""
     parts: list[str] = []
     attrs = context.get("attributes") or {}
     if attrs:
@@ -23,12 +28,18 @@ def build_rag_dossier(
     if facts:
         parts.append("[FAITS ÉTABLIS]\n" + "\n".join(f"- {f}" for f in facts[:12]))
     if retriever is not None and names:
-        for idx, entry in enumerate(retriever.retrieve_entries(names, top_k=4)):
+        entries = retriever.retrieve_entries(
+            names, top_k=4, referenced_sources=referenced_sources
+        )
+        for idx, entry in enumerate(entries):
+            clean_txt = sanitize_wikitext(entry.text)[:1_500]
             parts.append(
-                f"[SOURCE {idx + 1} ({entry.modality}) — {entry.title}]\n"
-                f"{entry.text[:1_500]}"
+                f"[SOURCE {idx + 1} ({entry.modality}) — {entry.title}]\n{clean_txt}"
             )
-        for convo in retriever.retrieve_conversations(names, max_conversations=2):
+        convos = retriever.retrieve_conversations(
+            names, max_conversations=2, referenced_sources=referenced_sources
+        )
+        for convo in convos:
             sample = [
                 f"{n.speaker}: {n.text}"
                 for n in list(convo.nodes.values())[:10]
@@ -43,17 +54,24 @@ def deterministic_deep_fallback(
     context: dict[str, Any],
     retriever: RawArchiveRetriever | None,
     names: list[str],
+    *,
+    referenced_sources: Collection[str] | None = None,
 ) -> str:
-    """Render deterministic graph prose plus top uncompacted archive excerpts."""
+    """Render deduplicated graph prose plus strictly scoped archive excerpts."""
     lead = deterministic_prose(context)
     if retriever is None or not names:
         return lead
     entries = retriever.retrieve_entries(
-        names, modalities=("narrative_article", "primary_archive"), top_k=2
+        names,
+        modalities=("narrative_article", "primary_archive"),
+        top_k=2,
+        referenced_sources=referenced_sources,
     )
-    excerpts = [
-        e.text.strip()[:900]
-        for e in entries
-        if e.text.strip() and e.text.strip()[:120] not in lead
-    ]
+    lead_key = canonical_key(lead)
+    excerpts: list[str] = []
+    for entry in entries:
+        clean = sanitize_wikitext(entry.text).strip()[:900]
+        ckey = canonical_key(clean[:160])
+        if clean and ckey and ckey not in lead_key:
+            excerpts.append(clean)
     return lead + "\n\n" + "\n\n".join(excerpts) if excerpts else lead

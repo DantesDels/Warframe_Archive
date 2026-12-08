@@ -91,8 +91,12 @@ class GrimoireCompiler:
                 anchor_map[title.casefold()] = anchor
                 anchor_map[md.stem.casefold()] = anchor
                 for alias in fields.get("aliases") or []:
-                    if str(alias).strip():
-                        anchor_map.setdefault(str(alias).strip().casefold(), anchor)
+                    clean_a = str(alias).strip()
+                    if (
+                        clean_a
+                        and clean_a.casefold() not in self.blueprint.linker_stopwords
+                    ):
+                        anchor_map.setdefault(clean_a.casefold(), anchor)
                 chapters.append((title, anchor, body))
             book_anchor = slugify(f"{roman}-{default_title}") or roman.lower()
             books.append((roman, default_title, book_anchor, chapters))

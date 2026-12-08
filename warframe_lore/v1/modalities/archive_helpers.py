@@ -21,13 +21,11 @@ def try_parse_inline_json(doc: dict[str, Any]) -> Any:
     return None
 
 
-def extract_subject_keys(title: str, category: str) -> list[str]:
-    """Build normalized lookup keys linking an archive entry to entities."""
+def extract_subject_keys(title: str, category: str = "") -> list[str]:
+    """Build normalized title lookup keys linking an archive entry to entities."""
+    _ = category
     base = title.split("/", 1)[0].split(":", 1)[-1].strip()
     keys = {canonical_key(title), canonical_key(base)}
-    for cat in category.split(","):
-        if ck := canonical_key(cat.strip()):
-            keys.add(ck)
     return sorted(k for k in keys if k)
 
 

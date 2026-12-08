@@ -1,43 +1,27 @@
-"""Local BM25 + entity-key retriever over RawArchiveStore and DialogueGraphs."""
+"""Strictly scoped archive & dialogue retriever (zero broad full-text fallback)."""
 
 from __future__ import annotations
 
-import math
-import re
-from collections import Counter
+from collections.abc import Collection
 
 from ..scraper.semantic.models import canonical_key
 from .archive_store import RawArchiveEntry, RawArchiveStore
 from .dialogue_models import DialogueConversation
-
-_TOKEN_RE = re.compile(r"[a-zA-ZÀ-ÖØ-öø-ÿ0-9]{3,}")
-
-
-def _tokenize(text: str) -> list[str]:
-    return [tok.lower() for tok in _TOKEN_RE.findall(text)]
+from .retriever_rules import AMBIGUOUS_ALIAS_KEYS, strict_target_keys, title_matches
 
 
 class RawArchiveRetriever:
-    """Zero-dependency BM25 + entity-indexed retriever for Pass B deep_rag."""
+    """Strictly scoped entity-provenance and exact-title retriever for Pass B."""
 
     def __init__(self, store: RawArchiveStore) -> None:
         self.store = store
-        self._doc_freqs: Counter[str] = Counter()
-        self._term_counts: list[Counter[str]] = []
-        self._doc_lens: list[int] = []
-        self._by_subject: dict[str, list[int]] = {}
-        for idx, entry in enumerate(store.entries):
-            sample = f"{entry.title} {entry.category} {entry.text[:12_000]}"
-            tokens = _tokenize(sample)
-            counts = Counter(tokens)
-            self._term_counts.append(counts)
-            self._doc_lens.append(max(1, len(tokens)))
-            for term in counts:
-                self._doc_freqs[term] += 1
-            for skey in entry.subject_keys:
-                self._by_subject.setdefault(skey, []).append(idx)
-        total = sum(self._doc_lens)
-        self._avgdl = total / len(self._doc_lens) if self._doc_lens else 1.0
+        self._entry_title_keys = [
+            (
+                canonical_key(e.title),
+                canonical_key(e.title.split("/", 1)[0].split("—", 1)[0]),
+            )
+            for e in store.entries
+        ]
 
     def retrieve_entries(
         self,
@@ -45,52 +29,61 @@ class RawArchiveRetriever:
         *,
         modalities: tuple[str, ...] | None = None,
         top_k: int = 5,
+        referenced_sources: Collection[str] | None = None,
     ) -> list[RawArchiveEntry]:
-        """Rank intact archive entries for ``names`` using BM25 + subject boost."""
+        """Return archives strictly linked by GraphEngine source_id or exact title."""
         if not self.store.entries or not names:
             return []
-        q_keys = {canonical_key(n) for n in names if canonical_key(n)}
-        q_terms = _tokenize(" ".join(names))
-        n_docs = len(self.store.entries)
+        primary, strict_keys = strict_target_keys(names)
+        refs = set(referenced_sources or ()) - {""}
         scored: list[tuple[float, int]] = []
-        direct_hits = {
-            idx for qk in q_keys for idx in self._by_subject.get(qk, ())
-        }
         for idx, entry in enumerate(self.store.entries):
             if modalities and entry.modality not in modalities:
                 continue
-            score = 8.0 if idx in direct_hits else 0.0
-            if entry.modality == "primary_archive":
-                score *= 1.35
-            counts = self._term_counts[idx]
-            dl = self._doc_lens[idx]
-            for term in q_terms:
-                tf = counts.get(term, 0)
-                if tf == 0:
-                    continue
-                df = self._doc_freqs.get(term, 0)
-                idf = max(0.65, math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5)))
-                denom = tf + 1.5 * (1.0 - 0.75 + 0.75 * dl / self._avgdl)
-                score += idf * (tf * 2.5) / denom
-            if score > 0.2:
-                scored.append((score, idx))
-        scored.sort(key=lambda item: item[0], reverse=True)
+            hit_refs = {entry.entry_id, entry.source_id, entry.url} & refs
+            by_ref = bool(refs and hit_refs)
+            full_t, base_t = self._entry_title_keys[idx]
+            by_title = title_matches(full_t, base_t, primary, strict_keys)
+            if not (by_ref or by_title):
+                continue
+            t_bonus = 12.0 if base_t == primary else (8.0 if by_title else 0.0)
+            m_bonus = 2.0 if entry.modality == "primary_archive" else 0.0
+            scored.append(((10.0 if by_ref else 0.0) + t_bonus + m_bonus, idx))
+        scored.sort(key=lambda item: (-item[0], item[1]))
         return [self.store.entries[idx] for _sc, idx in scored[:top_k]]
 
     def retrieve_conversations(
-        self, names: list[str], *, max_conversations: int = 6
+        self,
+        names: list[str],
+        *,
+        max_conversations: int = 6,
+        referenced_sources: Collection[str] | None = None,
     ) -> list[DialogueConversation]:
-        """Return normalized conversations involving any entity/alias in ``names``."""
-        targets = {canonical_key(n) for n in names if canonical_key(n)}
-        if not targets:
+        """Return normalized conversations strictly matching entity or provenance."""
+        primary, strict_keys = strict_target_keys(names)
+        if not primary and not strict_keys:
             return []
+        refs = set(referenced_sources or ()) - {""}
+        given = primary.split()[0] if primary and " " in primary else ""
+        allow_given = len(given) >= 3 and given not in AMBIGUOUS_ALIAS_KEYS
         matched: list[DialogueConversation] = []
-        for graph in self.store.dialogue_graphs:
-            g_keys = {canonical_key(p) for p in [graph.title, *graph.participants]}
-            direct_graph = bool(targets & g_keys)
-            for convo in graph.conversations:
-                c_keys = {canonical_key(p) for p in [convo.title, *convo.participants]}
-                if direct_graph or (targets & c_keys):
+        for dg in self.store.dialogue_graphs:
+            g_keys = {canonical_key(p) for p in [dg.title, *dg.participants] if p}
+            g_hit = (
+                bool({dg.source_id, dg.source_url} & refs)
+                or bool(strict_keys & g_keys)
+                or (allow_given and given in g_keys)
+            )
+            for convo in dg.conversations:
+                c_keys = {
+                    canonical_key(p) for p in [convo.title, *convo.participants] if p
+                }
+                if (
+                    g_hit
+                    or bool({convo.source_id, convo.source_url} & refs)
+                    or bool(strict_keys & c_keys)
+                    or (allow_given and given in c_keys)
+                ):
                     matched.append(convo)
                     if len(matched) >= max_conversations:
                         return matched

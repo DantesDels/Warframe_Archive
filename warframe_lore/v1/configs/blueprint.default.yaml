@@ -4,38 +4,215 @@
 
 name: "Universal Encyclopedic Blueprint"
 
+linker_case_sensitive_max_len: 4
+linker_stopwords:
+  - "son"
+  - "sa"
+  - "ses"
+  - "mon"
+  - "ton"
+  - "nos"
+  - "vos"
+  - "leur"
+  - "leurs"
+  - "lui"
+  - "elle"
+  - "elles"
+  - "eux"
+  - "soi"
+  - "rien"
+  - "tout"
+  - "tous"
+  - "jour"
+  - "nuit"
+  - "night"
+  - "day"
+  - "dawn"
+  - "dusk"
+  - "child"
+  - "children"
+  - "enfant"
+  - "enfants"
+  - "mother"
+  - "father"
+  - "brother"
+  - "sister"
+  - "mere"
+  - "mère"
+  - "pere"
+  - "père"
+  - "fils"
+  - "fille"
+  - "general"
+  - "général"
+  - "captain"
+  - "commander"
+  - "master"
+  - "lord"
+  - "king"
+  - "queen"
+  - "player"
+  - "players"
+  - "joueur"
+  - "joueurs"
+  - "relay"
+  - "relays"
+  - "relais"
+  - "quest"
+  - "quests"
+  - "quete"
+  - "quête"
+  - "boss"
+  - "bosses"
+  - "event"
+  - "events"
+  - "character"
+  - "characters"
+  - "faction"
+  - "factions"
+  - "location"
+  - "locations"
+  - "concept"
+  - "concepts"
+  - "lexicon"
+  - "bleed"
+  - "slash"
+  - "impact"
+  - "puncture"
+  - "heat"
+  - "cold"
+  - "toxin"
+  - "blast"
+  - "gas"
+  - "viral"
+  - "corrosive"
+  - "magnetic"
+  - "radiation"
+  - "void"
+  - "light"
+  - "shadow"
+  - "order"
+  - "empire"
+  - "war"
+
 entity_types:
   event:
     label: "Événements"
     folder: "01_Chronologie"
+    drop_categories:
+      - "trailers"
+      - "videos"
+      - "promotional"
+      - "patch notes"
+      - "hotfixes"
+      - "updates"
+      - "marketing"
+    drop_summary_patterns:
+      - '\b(?:promotional\s+)?(?:trailer|teaser|cinematic\s+video|bande-annonce|patch\s+notes?|hotfix|game\s+awards?|devstream)\b'
+    exclude_categories:
+      - "enemies"
+      - "enemy"
+      - "bosses"
+      - "units"
+      - "weapons"
+      - "armor"
+      - "equipment"
+      - "items"
+      - "gear"
+      - "consumables"
+      - "deployables"
+      - "cosmetics"
+      - "mods"
+      - "mechanics"
+      - "status effects"
+      - "damage types"
+      - "abilities"
+      - "vehicles"
+      - "ships"
+    exclude_name_patterns:
+      - '\b(?:Specter|Golem|Turret|Drone|Trooper|Infantry|Mech|Rifle|Shotgun|Pistol|Sword|Armor|Skin|Pack|Bundle)\b'
+    exclude_summary_patterns:
+      - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:enemy|enemies|unit|units|boss|creature|monster|mechanic|status\s+effect|damage\s+type|deployable|consumable|gear|item|weapon|ability|ennemi|unité|créature|mécanique|objet|arme|capacité)\b'
+    reclassify_excluded_to: "concept"
   arc:
     label: "Histoire et Arcs"
     folder: "02_Histoire_et_Arcs"
+    drop_categories:
+      - "trailers"
+      - "patch notes"
+      - "hotfixes"
+      - "promotional"
+    drop_summary_patterns:
+      - '\b(?:promotional\s+)?(?:trailer|teaser|bande-annonce|patch\s+notes?|hotfix|game\s+awards?)\b'
   character:
     label: "Personnages"
     folder: "03_Personnages"
+    drop_categories:
+      - "trailers"
+      - "patch notes"
+      - "hotfixes"
+      - "promotional"
     exclude_categories:
       - "weapons"
       - "armor"
       - "equipment"
       - "cosmetics"
       - "mods"
+      - "upgrades"
       - "items"
+      - "consumables"
+      - "gear"
+      - "resources"
       - "vehicles"
+      - "ships"
       - "playable classes"
+      - "mechanics"
+      - "status effects"
+      - "abilities"
     exclude_name_patterns:
-      - '\b(?:Prime|MK1|Vandal|Wraith|Prisma|Dex)\b'
-      - '\b(?:Rifle|Shotgun|Pistol|Launcher|Sword|Dagger|Blueprint|Chassis|Neuroptics|Systems|Skin|Helmet|Mod|Relic)\b'
+      - '\b(?:MK-?\d+|Mark\s+[IVX\d]+)\b'
+      - '\b(?:Lame|Blade|Armure|Armor|Rifle|Shotgun|Pistol|Launcher|Sword|Dagger|Bow|Cannon|Blueprint|Chassis|Systems|Skin|Helmet|Mod|Relic|Turret|Bundle|Pack)\b'
+    exclude_summary_patterns:
+      - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des|variante\s+d[''’]|modified\s+|ancient\s+)\s*(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:weapon|rifle|shotgun|pistol|sword|blade|dagger|armor|equipment|cosmetic|skin|helmet|item|consumable|gear|resource|vehicle|spaceship|mechanic|status\s+effect|arme|fusil|épée|lame|armure|équipement|cosmétique|objet|ressource|véhicule|vaisseau|mécanique)\b'
     reclassify_excluded_to: "concept"
   faction:
     label: "Factions"
     folder: "04_Factions"
+    drop_categories:
+      - "trailers"
+      - "patch notes"
+      - "hotfixes"
+      - "promotional"
+    exclude_categories:
+      - "weapons"
+      - "armor"
+      - "equipment"
+      - "items"
+      - "cosmetics"
+      - "vehicles"
+      - "ships"
+      - "spacecraft"
+      - "units"
+      - "enemy units"
+      - "mechanics"
+      - "status effects"
+    exclude_name_patterns:
+      - '\b(?:Dropship|Spacecraft|Starship|Cruiser|Frigate|Shuttle|Fighter|Tank|Turret|Drone|Rifle|Shotgun|Pistol|Sword|Armor|Blueprint|Skin)\b'
+    exclude_summary_patterns:
+      - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:spaceship|starship|dropship|landing\s+craft|vessel|vehicle|aircraft|enemy\s+unit|combat\s+unit|heavy\s+unit|robotic\s+unit|weapon|item|mechanic|vaisseau|navette|véhicule|unité\s+ennemie|unité\s+de\s+combat|arme|objet|mécanique)\b'
+    reclassify_excluded_to: "concept"
   polity:
     label: "Systèmes politiques"
     folder: "05_Systeme_Politique"
   concept:
     label: "Concepts"
     folder: "06_Concepts"
+    drop_categories:
+      - "patch notes"
+      - "hotfixes"
+      - "promotional"
+    drop_summary_patterns:
+      - '\b(?:patch\s+notes?|hotfix|game\s+awards?|devstream)\b'
   lexicon:
     label: "Lexique"
     folder: "07_Lexique"

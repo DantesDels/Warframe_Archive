@@ -59,6 +59,30 @@ class RelationTypeSpec:
 
 
 @dataclass(slots=True)
+class TypeGuard:
+    """Declarative reclassification rule applied before type exclusions."""
+
+    to_type: str
+    from_type: str = ""
+    name_patterns: tuple[str, ...] = ()
+    summary_patterns: tuple[str, ...] = ()
+
+
+@dataclass(slots=True)
+class PromotionSpec:
+    """Deterministic domain promotion keeping politics/lexicon books populated."""
+
+    polity_from: str = "faction"
+    polity_to: str = "polity"
+    polity_attributes: tuple[str, ...] = ()
+    polity_relation: str = "GOVERNS"
+    lexicon_min_terms: int = 0
+    lexicon_from: tuple[str, ...] = ()
+    lexicon_to: str = "lexicon"
+    lexicon_attribute: str = "definition"
+
+
+@dataclass(slots=True)
 class Blueprint:
     """Validated declarative structure driving extraction and synthesis."""
 
@@ -70,6 +94,11 @@ class Blueprint:
     vault: dict[str, str]
     linker_stopwords: frozenset[str] = field(default_factory=frozenset)
     linker_case_sensitive_max_len: int = 4
+    alias_stopwords: frozenset[str] = field(default_factory=frozenset)
+    name_articles: tuple[str, ...] = ()
+    name_titles: tuple[str, ...] = ()
+    type_guards: tuple[TypeGuard, ...] = ()
+    domain_promotion: PromotionSpec = field(default_factory=PromotionSpec)
 
     def folder_for(self, entity_type: str) -> str:
         """Return the numbered vault folder declared for an entity type."""

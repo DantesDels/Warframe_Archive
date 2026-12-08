@@ -69,7 +69,7 @@ class ObsidianSynthesizer:
         body = (
             autolink(
                 rendered, graph.entities.values(), plan.self_name,
-                stopwords=bp.linker_stopwords,
+                stopwords=bp.linker_stopwords | bp.alias_stopwords,
                 case_sensitive_max_len=bp.linker_case_sensitive_max_len,
             )
             if plan.apply_autolink else rendered

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from .blueprint import Blueprint, EntityTypeSpec, RelationTypeSpec
+from .blueprint import (
+    Blueprint,
+    EntityTypeSpec,
+    PromotionSpec,
+    RelationTypeSpec,
+    TypeGuard,
+)
 
 
 def _require_mapping(raw: Any, key: str) -> dict[str, Any]:
@@ -73,6 +79,20 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
         or styles.get("linker_case_sensitive_max_len")
         or 4
     )
+    norm = raw.get("name_normalization")
+    norm = norm if isinstance(norm, dict) else {}
+    promo = raw.get("domain_promotion")
+    promo = promo if isinstance(promo, dict) else {}
+    guards = tuple(
+        TypeGuard(
+            to_type=str(g["to_type"]),
+            from_type=str(g.get("from_type") or ""),
+            name_patterns=_str_tuple(g.get("name_patterns"), lower=False),
+            summary_patterns=_str_tuple(g.get("summary_patterns"), lower=False),
+        )
+        for g in raw.get("type_guards") or []
+        if isinstance(g, dict) and g.get("to_type")
+    )
     return Blueprint(
         name=str(raw.get("name") or "blueprint"),
         entity_types=entity_types,
@@ -82,4 +102,18 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
         vault={str(k): str(v) for k, v in vault.items()},
         linker_stopwords=frozenset(_str_tuple(raw_sw)),
         linker_case_sensitive_max_len=max(0, cs_len),
+        alias_stopwords=frozenset(_str_tuple(raw.get("alias_stopwords"))),
+        name_articles=_str_tuple(norm.get("articles")),
+        name_titles=_str_tuple(norm.get("title_prefixes")),
+        type_guards=guards,
+        domain_promotion=PromotionSpec(
+            polity_from=str(promo.get("polity_from") or "faction"),
+            polity_to=str(promo.get("polity_to") or "polity"),
+            polity_attributes=_str_tuple(promo.get("polity_attributes")),
+            polity_relation=str(promo.get("polity_relation") or "GOVERNS"),
+            lexicon_min_terms=max(0, int(promo.get("lexicon_min_terms") or 0)),
+            lexicon_from=_str_tuple(promo.get("lexicon_from")),
+            lexicon_to=str(promo.get("lexicon_to") or "lexicon"),
+            lexicon_attribute=str(promo.get("lexicon_attribute") or "definition"),
+        ),
     )

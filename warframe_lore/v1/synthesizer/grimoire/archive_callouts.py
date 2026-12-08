@@ -39,7 +39,7 @@ def render_enrichment_blocks(
         names,
         modalities=("media_feed",),
         top_k=2,
-        referenced_sources=referenced_sources,
+        canonical_title_only=True,
     )
     if medias:
         sections.extend(["## Dossiers & Médias officiels", ""])

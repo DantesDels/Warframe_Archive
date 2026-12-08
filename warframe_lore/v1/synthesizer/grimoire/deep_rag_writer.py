@@ -85,9 +85,7 @@ class DeepRagSectionWriter:
             or self._authored_count >= self.max_deep_entities
             or not has_llm_budget(self.llm)
         ):
-            return deterministic_deep_fallback(
-                context, self.retriever, names, referenced_sources=referenced_sources
-            )
+            return deterministic_deep_fallback(context, self.retriever, names)
 
         self._authored_count += 1
         agenda = _SECTION_AGENDAS.get(entity_type, _DEFAULT_AGENDA)
@@ -126,9 +124,7 @@ class DeepRagSectionWriter:
         else:
             blocks = [b for item in agenda if (b := _gen_one(item))]
         if not blocks:
-            return deterministic_deep_fallback(
-                context, self.retriever, names, referenced_sources=referenced_sources
-            )
+            return deterministic_deep_fallback(context, self.retriever, names)
         return "\n\n".join(blocks)
 
 

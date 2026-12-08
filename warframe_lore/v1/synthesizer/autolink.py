@@ -11,7 +11,7 @@ import re
 from collections.abc import Collection, Iterable
 
 from ..graph_engine.models import Entity
-from ..scraper.semantic.models import canonical_key
+from .autolink_index import surface_maps
 
 _GENERIC_STOPWORDS: frozenset[str] = frozenset(
     {
@@ -173,41 +173,6 @@ _PROTECTED_RE = re.compile(
 _CALLOUT_HEAD_RE = re.compile(r"^>\s*\[![A-Za-z]+\]")
 
 
-def _is_linkable_surface(surface: str, stopwords: frozenset[str]) -> bool:
-    clean = surface.strip()
-    if len(clean) < 3 or "/" in clean or "\\" in clean or clean.startswith("<"):
-        return False
-    low = clean.casefold()
-    return low not in stopwords and canonical_key(clean) not in stopwords
-
-
-def _surface_maps(
-    entities: Iterable[Entity],
-    self_name: str,
-    stopwords: frozenset[str],
-    cs_max_len: int,
-) -> tuple[dict[str, str], dict[str, str]]:
-    exact_map: dict[str, str] = {}
-    ci_map: dict[str, str] = {}
-    self_low = self_name.strip().casefold()
-    for entity in entities:
-        if entity.name.strip().casefold() == self_low:
-            continue
-        for raw_surface in [entity.name, *entity.aliases]:
-            surface = raw_surface.strip()
-            if not _is_linkable_surface(surface, stopwords):
-                continue
-            low = surface.casefold()
-            if low == self_low:
-                continue
-            if len(surface) <= cs_max_len:
-                if surface[0].isupper() and surface not in exact_map:
-                    exact_map[surface] = entity.name
-            elif low not in ci_map:
-                ci_map[low] = entity.name
-    return exact_map, ci_map
-
-
 def _link_line(
     line: str,
     pattern: re.Pattern[str],
@@ -246,7 +211,7 @@ def autolink(
         s.strip().casefold() for s in stopwords if s
     )
     cs_len = max(0, int(case_sensitive_max_len))
-    exact_map, ci_map = _surface_maps(entities, self_name, merged_sw, cs_len)
+    exact_map, ci_map = surface_maps(entities, self_name, merged_sw, cs_len)
     all_surfaces = {*exact_map.keys(), *ci_map.keys()}
     if not all_surfaces:
         return text

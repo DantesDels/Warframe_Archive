@@ -81,6 +81,8 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
     )
     norm = raw.get("name_normalization")
     norm = norm if isinstance(norm, dict) else {}
+    alias_guard = raw.get("alias_guard")
+    alias_guard = alias_guard if isinstance(alias_guard, dict) else {}
     promo = raw.get("domain_promotion")
     promo = promo if isinstance(promo, dict) else {}
     guards = tuple(
@@ -103,8 +105,17 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
         linker_stopwords=frozenset(_str_tuple(raw_sw)),
         linker_case_sensitive_max_len=max(0, cs_len),
         alias_stopwords=frozenset(_str_tuple(raw.get("alias_stopwords"))),
+        alias_reject_patterns=_str_tuple(
+            alias_guard.get("reject_patterns"), lower=False
+        ),
+        alias_doc_freq_factor=max(1, int(alias_guard.get("doc_frequency_factor") or 3)),
+        alias_doc_freq_floor=max(1, int(alias_guard.get("doc_frequency_floor") or 3)),
+        alias_max_entity_owners=max(
+            1, int(alias_guard.get("max_entity_owners") or 1)
+        ),
         name_articles=_str_tuple(norm.get("articles")),
         name_titles=_str_tuple(norm.get("title_prefixes")),
+        entity_type_priority=_str_tuple(raw.get("entity_type_priority")),
         type_guards=guards,
         domain_promotion=PromotionSpec(
             polity_from=str(promo.get("polity_from") or "faction"),
@@ -115,5 +126,9 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
             lexicon_from=_str_tuple(promo.get("lexicon_from")),
             lexicon_to=str(promo.get("lexicon_to") or "lexicon"),
             lexicon_attribute=str(promo.get("lexicon_attribute") or "definition"),
+            lexicon_exclude_categories=_str_tuple(
+                promo.get("lexicon_exclude_categories")
+            ),
+            lexicon_exclude_hints=_str_tuple(promo.get("lexicon_exclude_hints")),
         ),
     )

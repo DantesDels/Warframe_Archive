@@ -23,9 +23,10 @@ def render_enrichment_blocks(
     """Build strictly scoped codex/media callouts and DialogueMermaid blocks."""
     if retriever is None or not names:
         return ""
+    canonical = names[:1]
     sections: list[str] = []
     primaries = retriever.retrieve_entries(
-        names,
+        canonical,
         modalities=("primary_archive",),
         top_k=max_archives,
         referenced_sources=referenced_sources,
@@ -36,7 +37,7 @@ def render_enrichment_blocks(
             sections.extend([_format_callout("cite", entry), ""])
 
     medias = retriever.retrieve_entries(
-        names,
+        canonical,
         modalities=("media_feed",),
         top_k=2,
         canonical_title_only=True,
@@ -47,7 +48,7 @@ def render_enrichment_blocks(
             sections.extend([_format_callout("info", entry, max_chars=2_400), ""])
 
     convos: list[DialogueConversation] = retriever.retrieve_conversations(
-        names,
+        canonical,
         max_conversations=max_conversations,
         referenced_sources=referenced_sources,
     )

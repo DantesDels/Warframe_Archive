@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from ...blueprint import Blueprint
-from ...modalities.dialogue_models import DialogueGraph
 from ...modalities.retriever import RawArchiveRetriever
 from ...scraper.slugs import slugify
 from ..planning import NotePlan
 from .dialogue_mermaid import DialogueMermaidRenderer
+from .dialogue_notes import group_by_title, render_group_note
 
 
 def unmatched_dialogue_plans(
@@ -37,35 +37,37 @@ def unmatched_dialogue_plans(
     used_paths = {p.relative_path for p in existing_plans}
     renderer = DialogueMermaidRenderer()
     extra_plans: list[NotePlan] = []
-    for dgraph in retriever.store.dialogue_graphs:
-        if not dgraph.conversations:
+    groups = group_by_title(retriever.store.dialogue_graphs)
+    for graphs in groups.values():
+        if any(c.conversation_id in matched_convo_ids for g in graphs
+               for c in g.conversations):
             continue
-        if any(c.conversation_id in matched_convo_ids for c in dgraph.conversations):
-            continue
-        slug = slugify(dgraph.title) or dgraph.graph_id
+        title = graphs[0].title or graphs[0].graph_id
+        slug = slugify(title) or graphs[0].graph_id
         rel_path = f"{folder}/dialogues-{slug}.md"
         idx = 2
         while rel_path in used_paths:
             rel_path = f"{folder}/dialogues-{slug}-{idx}.md"
             idx += 1
         used_paths.add(rel_path)
-        body = _render_standalone_dialogue_note(
-            dgraph, renderer, max_conversations_per_graph
-        )
+        body = render_group_note(graphs, renderer, max_conversations_per_graph)
         payload = {
-            "dialogue_graph_id": dgraph.graph_id,
-            "title": dgraph.title,
+            "dialogue_graph_ids": [g.graph_id for g in graphs],
+            "title": title,
             "conversations": [
                 c.conversation_id
-                for c in dgraph.conversations[:max_conversations_per_graph]
+                for g in graphs
+                for c in g.conversations[:max_conversations_per_graph]
             ],
         }
         fields = {
-            "id": f"dialogue-{dgraph.graph_id}",
+            "id": f"dialogue-{graphs[0].graph_id}",
             "type": "dialogue_graph",
-            "aliases": [dgraph.title] if dgraph.title else [],
+            "aliases": [title] if title else [],
             "tags": ["dialogue_graph"],
-            "sources_count": 1 if (dgraph.source_url or dgraph.source_id) else 0,
+            "sources_count": sum(
+                1 for g in graphs if (g.source_url or g.source_id)
+            ),
         }
         extra_plans.append(
             NotePlan(
@@ -73,32 +75,9 @@ def unmatched_dialogue_plans(
                 payload=payload,
                 body=body,
                 fields=fields,
-                self_name=dgraph.title,
+                self_name=title,
                 entity_type="character",
             )
         )
     return extra_plans
 
-
-def _render_standalone_dialogue_note(
-    dgraph: DialogueGraph,
-    renderer: DialogueMermaidRenderer,
-    max_convos: int,
-) -> str:
-    title = dgraph.title or dgraph.graph_id
-    actors = ", ".join(dgraph.participants) or title
-    lines = [
-        f"# Archives de dialogues — {title}",
-        "",
-        f"- **Interlocuteurs identifiés** : {actors}",
-        f"- **Conversations archivées** : {len(dgraph.conversations)}",
-        "",
-        "## Dialogues & Embranchements",
-        "",
-    ]
-    for convo in dgraph.conversations[:max_convos]:
-        lines.append(renderer.render_conversation_section(convo))
-        lines.append("")
-    if dgraph.source_url:
-        lines.extend(["> [!cite]- Sources", f"> - {dgraph.source_url}", ""])
-    return "\n".join(lines).rstrip() + "\n"

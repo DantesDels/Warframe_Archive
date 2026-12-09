@@ -6,7 +6,19 @@ from typing import Any
 
 from ..blueprint import Blueprint
 from ..graph_engine.graph import Community, KnowledgeGraph
+from ..scraper.semantic.models import canonical_key
 from .citations import sources_callout
+
+
+def _chapter_title(
+    label: str, graph: KnowledgeGraph, sections: dict[str, Any]
+) -> str:
+    """Disambiguate an arc title that shadows an entity chapter title."""
+    key = canonical_key(label)
+    entity_keys = {canonical_key(e.name) for e in graph.entities.values()}
+    if not key or key not in entity_keys:
+        return label
+    return f"{label} ({sections.get('arc_suffix', 'Arc')})"
 
 
 def community_payload(
@@ -63,7 +75,8 @@ def render_community_note(
         if eid in graph.entities
     ]
     member_ids = {entity.id for entity in members}
-    lines = [f"# {community.label}", "", f"![[{canvas_path}]]", ""]
+    title = _chapter_title(community.label, graph, sections)
+    lines = [f"# {title}", "", f"![[{canvas_path}]]", ""]
     lines += [f"## {sections.get('members', 'Membres')}", ""]
     for entity in members:
         type_label = blueprint.entity_types[entity.entity_type].label

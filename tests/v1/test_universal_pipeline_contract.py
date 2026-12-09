@@ -640,8 +640,10 @@ def test_end_to_end_universal_pipeline_all_4_stages_and_7_plus_1_deliverables(
     # Grounded LLM prose was autolinked deterministically ([[Amber Citadel]])
     assert "[[Amber Citadel]]" in solis_body
 
-    # 4. Factions: ideology + inter-faction opposition + known members
-    concord = (vault_dir / "04_Factions" / "solar-concord.md").read_text("utf-8")
+    # 4. Polities: ideology-driven factions are promoted to Book V
+    concord = (vault_dir / "05_Systeme_Politique" / "solar-concord.md").read_text(
+        "utf-8"
+    )
     assert "Harmonic stewardship" in concord
     assert "[[Obsidian Synod]]" in concord
     assert "[[Archon Solis]]" in concord

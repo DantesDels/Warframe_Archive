@@ -28,8 +28,9 @@ def build_rag_dossier(
     if facts:
         parts.append("[FAITS ÉTABLIS]\n" + "\n".join(f"- {f}" for f in facts[:12]))
     if retriever is not None and names:
+        canonical = names[:1]
         entries = retriever.retrieve_entries(
-            names, top_k=4, referenced_sources=referenced_sources
+            canonical, top_k=4, referenced_sources=referenced_sources
         )
         for idx, entry in enumerate(entries):
             clean_txt = sanitize_wikitext(entry.text)[:1_500]
@@ -37,7 +38,7 @@ def build_rag_dossier(
                 f"[SOURCE {idx + 1} ({entry.modality}) — {entry.title}]\n{clean_txt}"
             )
         convos = retriever.retrieve_conversations(
-            names, max_conversations=2, referenced_sources=referenced_sources
+            canonical, max_conversations=2, referenced_sources=referenced_sources
         )
         for convo in convos:
             sample = [
@@ -60,7 +61,7 @@ def deterministic_deep_fallback(
     if retriever is None or not names:
         return lead
     entries = retriever.retrieve_entries(
-        names,
+        names[:1],
         modalities=("narrative_article", "primary_archive"),
         top_k=2,
         canonical_title_only=True,

@@ -6,8 +6,24 @@ from ...scraper.semantic.models import canonical_key
 from ..models import Entity
 
 
-def dedupe_cross_type(entities: list[Entity]) -> tuple[list[Entity], dict[str, str]]:
+def _dominance(
+    entity: Entity, priority: dict[str, int]
+) -> tuple[int, int, int, int, str]:
+    """Rank candidates: most documented first, declared type priority as tie-break."""
+    return (
+        -len(entity.facts),
+        -len(entity.aliases),
+        priority.get(entity.entity_type, len(priority)),
+        -len(entity.name),
+        entity.entity_type,
+    )
+
+
+def dedupe_cross_type(
+    entities: list[Entity], type_priority: tuple[str, ...] = ()
+) -> tuple[list[Entity], dict[str, str]]:
     """Fuse entities sharing one canonical name into the most documented type."""
+    priority = {name: index for index, name in enumerate(type_priority)}
     by_name: dict[str, list[Entity]] = {}
     out: list[Entity] = []
     id_map: dict[str, str] = {}
@@ -21,9 +37,7 @@ def dedupe_cross_type(entities: list[Entity]) -> tuple[list[Entity], dict[str, s
         if len(group) == 1:
             out.extend(group)
             continue
-        group.sort(
-            key=lambda e: (-len(e.facts), -len(e.aliases), -len(e.name), e.entity_type)
-        )
+        group.sort(key=lambda e: _dominance(e, priority))
         winner = group[0]
         aliases = list(winner.aliases)
         attrs = dict(winner.attributes)

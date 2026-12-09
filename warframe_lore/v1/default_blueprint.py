@@ -63,11 +63,30 @@ DEFAULT_BLUEPRINT_RAW = {
     "name_normalization": {
         "articles": ["the", "le", "la", "les", "l"],
         "title_prefixes": [
-            "major", "captain", "lieutenant", "councilor", "dr", "executor",
-            "general", "commander", "lord", "king", "queen", "master",
-            "professor", "sergeant", "admiral", "colonel",
+            "major", "captain", "lieutenant", "councilor", "dr", "doctor",
+            "executor", "general", "commander", "lord", "lady", "king",
+            "queen", "master", "professor", "sergeant", "admiral", "colonel",
+            "archimedean", "archimedian", "house", "maison", "order of",
+            "clan", "sister", "brother", "saint",
         ],
     },
+    "alias_guard": {
+        "doc_frequency_factor": 3,
+        "doc_frequency_floor": 3,
+        "max_entity_owners": 1,
+        "reject_patterns": [
+            r"^\d+(?:[.,]\d+)?$",
+            r"^(?:one|two|three|four|five|six|seven|eight|nine|ten|last|final|next|previous)$",
+            r"^(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$",
+            r"^(?:un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|premier|première|second|seconde|troisième|dernier|dernière)$",
+            r"^(?:new|old|ancient|young|elder|senior|junior|true|false|good|evil|high|low|chosen|fallen|lost|remaining|surviving)$",
+            r"^\w{4,}(?:ed|ing)$",
+        ],
+    },
+    "entity_type_priority": [
+        "character", "event", "polity", "faction", "location", "concept",
+        "arc", "lexicon",
+    ],
     "type_guards": [
         {
             "from_type": "event",
@@ -83,12 +102,23 @@ DEFAULT_BLUEPRINT_RAW = {
     "domain_promotion": {
         "polity_from": "faction",
         "polity_to": "polity",
-        "polity_attributes": ["regime_type", "government", "power_balance"],
+        "polity_attributes": [
+            "regime_type", "government", "power_balance", "ideology",
+            "philosophy", "objectives",
+        ],
         "polity_relation": "GOVERNS",
         "lexicon_min_terms": 10,
         "lexicon_from": ["concept"],
         "lexicon_to": "lexicon",
         "lexicon_attribute": "definition",
+        "lexicon_exclude_categories": [
+            "mechanics", "damage types", "status effects", "gameplay",
+            "game mechanics",
+        ],
+        "lexicon_exclude_hints": [
+            "gameplay", "damage type", "status effect", "mechanic", "cooldown",
+            "mod slot",
+        ],
     },
     "entity_types": {
         "event": {"label": "Événements", "folder": "01_Chronologie"},
@@ -135,6 +165,7 @@ DEFAULT_BLUEPRINT_RAW = {
             "interactions": "Interactions et causalité",
             "stakes": "Enjeux et déroulement",
             "sources": "Sources",
+            "arc_suffix": "Arc",
         },
         "macro": {
             "overview": "Vue d'ensemble",

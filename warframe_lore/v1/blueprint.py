@@ -80,6 +80,8 @@ class PromotionSpec:
     lexicon_from: tuple[str, ...] = ()
     lexicon_to: str = "lexicon"
     lexicon_attribute: str = "definition"
+    lexicon_exclude_categories: tuple[str, ...] = ()
+    lexicon_exclude_hints: tuple[str, ...] = ()
 
 
 @dataclass(slots=True)
@@ -95,8 +97,13 @@ class Blueprint:
     linker_stopwords: frozenset[str] = field(default_factory=frozenset)
     linker_case_sensitive_max_len: int = 4
     alias_stopwords: frozenset[str] = field(default_factory=frozenset)
+    alias_reject_patterns: tuple[str, ...] = ()
+    alias_doc_freq_factor: int = 3
+    alias_doc_freq_floor: int = 3
+    alias_max_entity_owners: int = 1
     name_articles: tuple[str, ...] = ()
     name_titles: tuple[str, ...] = ()
+    entity_type_priority: tuple[str, ...] = ()
     type_guards: tuple[TypeGuard, ...] = ()
     domain_promotion: PromotionSpec = field(default_factory=PromotionSpec)
 

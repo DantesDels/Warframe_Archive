@@ -18,7 +18,7 @@ from .grimoire.archive_callouts import inject_enrichment_blocks, plan_digest_and
 from .grimoire.deep_rag_writer import DeepRagSectionWriter
 from .grimoire.dialogue_plans import unmatched_dialogue_plans
 from .manifest import content_hash, is_locked, load_manifest, save_manifest
-from .planning import NotePlan, build_plans
+from .planning import NotePlan, build_plans, dedupe_note_plans
 from .ports import VaultExporterPort
 
 
@@ -89,7 +89,7 @@ class ObsidianSynthesizer:
         to_write: list[tuple[NotePlan, str]] = []
         base = build_plans(graph, self.blueprint)
         extra = unmatched_dialogue_plans(base, self.retriever, self.blueprint)
-        for plan in [*base, *extra]:
+        for plan in dedupe_note_plans([*base, *extra]):
             rel, prev_h = plan.relative_path, manifest.get(plan.relative_path, "")
             digest, same = plan_digest_and_match(
                 content_hash(plan.payload), plan.search_names, self.depth_mode,

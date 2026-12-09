@@ -8,6 +8,7 @@ from ...blueprint import Blueprint
 from ...graph_engine.graph import KnowledgeGraph
 from ..citations import sources_callout
 from ..mermaid import entity_mermaid
+from .factions import faction_links
 from .llm_writer import NARRATIVE_TOKEN
 
 
@@ -17,10 +18,13 @@ def render_polity_note(
     """Render a political regime / polity note from origins to current state."""
     pol = graph.entities[entity_id]
     micro = blueprint.sections.get("micro", {})
+    fsec = blueprint.sections.get("faction", {})
+    members, inter = faction_links(graph, entity_id, blueprint)
     lines = [
         f"# {pol.name}",
         "",
         f"- **Régime** : {pol.attributes.get('regime_type') or 'Système politique'}",
+        f"- **Idéologie** : {pol.attributes.get('ideology') or '—'}",
         f"- **Origines** : {pol.attributes.get('origins') or '—'}",
         f"- **État actuel** : {pol.attributes.get('current_state') or '—'}",
         f"- **Équilibre de pouvoir** : {pol.attributes.get('power_balance') or '—'}",
@@ -28,6 +32,14 @@ def render_polity_note(
         f"## {micro.get('narrative', 'Synthèse encyclopédique')}",
         "",
         NARRATIVE_TOKEN,
+        "",
+        f"## {fsec.get('members', 'Membres connus')}",
+        "",
+        *(members or ["- *(Aucun membre rattaché.)*"]),
+        "",
+        f"## {fsec.get('inter_factions', 'Relations inter-factions')}",
+        "",
+        *(inter or ["- *(Aucune relation inter-factions recensée.)*"]),
         "",
         f"## {micro.get('facts', 'Faits établis')}",
         "",

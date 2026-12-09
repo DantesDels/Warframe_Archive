@@ -1,4 +1,4 @@
-"""Domain 04 — Factions and organizations notes."""
+"""Domain 04 â€” Factions and organizations notes."""
 
 from __future__ import annotations
 
@@ -16,31 +16,31 @@ def render_faction_note(
     fac = graph.entities[entity_id]
     micro = blueprint.sections.get("micro", {})
     fsec = blueprint.sections.get("faction", {})
-    members, inter = _faction_links(graph, entity_id, blueprint)
+    members, inter = faction_links(graph, entity_id, blueprint)
     lines = [
         f"# {fac.name}",
         "",
-        f"## {micro.get('narrative', 'Synthèse encyclopédique')}",
+        f"## {micro.get('narrative', 'SynthÃ¨se encyclopÃ©dique')}",
         "",
         NARRATIVE_TOKEN,
         "",
-        f"## {fsec.get('ideology', 'Idéologie, philosophie et objectifs')}",
+        f"## {fsec.get('ideology', 'IdÃ©ologie, philosophie et objectifs')}",
         "",
-        f"- **Idéologie** : {fac.attributes.get('ideology') or '—'}",
-        f"- **Philosophie** : {fac.attributes.get('philosophy') or '—'}",
-        f"- **Objectifs** : {fac.attributes.get('objectives') or '—'}",
+        f"- **IdÃ©ologie** : {fac.attributes.get('ideology') or 'â€”'}",
+        f"- **Philosophie** : {fac.attributes.get('philosophy') or 'â€”'}",
+        f"- **Objectifs** : {fac.attributes.get('objectives') or 'â€”'}",
         "",
         f"## {fsec.get('members', 'Membres connus')}",
         "",
-        *(members or ["- *(Aucun membre rattaché.)*"]),
+        *(members or ["- *(Aucun membre rattachÃ©.)*"]),
         "",
         f"## {fsec.get('inter_factions', 'Relations inter-factions')}",
         "",
-        *(inter or ["- *(Aucune relation inter-factions recensée.)*"]),
+        *(inter or ["- *(Aucune relation inter-factions recensÃ©e.)*"]),
         "",
-        f"## {micro.get('facts', 'Faits établis')}",
+        f"## {micro.get('facts', 'Faits Ã©tablis')}",
         "",
-        *[f"- {f.statement} — source `{f.source_id}`" for f in fac.facts],
+        *[f"- {f.statement} â€” source `{f.source_id}`" for f in fac.facts],
         "",
         "```mermaid",
         entity_mermaid(graph, entity_id, blueprint),
@@ -54,7 +54,7 @@ def render_faction_note(
     return "\n".join(lines) + "\n"
 
 
-def _faction_links(
+def faction_links(
     graph: KnowledgeGraph, eid: str, blueprint: Blueprint
 ) -> tuple[list[str], list[str]]:
     members: list[str] = []
@@ -76,6 +76,6 @@ def _faction_links(
                 members.append(entry)
         elif other.entity_type in {"faction", "polity"}:
             lbl = blueprint.relation_label(r.relation_type)
-            evol = f" — {r.dynamic_or_evolution}" if r.dynamic_or_evolution else ""
+            evol = f" â€” {r.dynamic_or_evolution}" if r.dynamic_or_evolution else ""
             inter.append(f"- [[{other.name}]] : {lbl}{evol}")
     return members, inter

@@ -8,6 +8,7 @@ from typing import Any
 
 from ..blueprint import Blueprint
 from ..graph_engine.graph import KnowledgeGraph
+from ..scraper.semantic.models import canonical_key
 from .canvas import community_canvas, macro_canvas
 from .domains import (
     chronology_plans,
@@ -45,6 +46,23 @@ class NotePlan:
 def _json_plan(path: str, payload: dict[str, Any]) -> NotePlan:
     txt = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     return NotePlan(path, payload, txt, apply_autolink=False)
+
+
+def dedupe_note_plans(plans: list[NotePlan]) -> list[NotePlan]:
+    """Keep the first note of each named entity: one entity, one book chapter."""
+    seen: set[str] = set()
+    out: list[NotePlan] = []
+    for plan in plans:
+        if not plan.self_name:
+            out.append(plan)
+            continue
+        key = canonical_key(plan.self_name)
+        if key and key in seen:
+            continue
+        if key:
+            seen.add(key)
+        out.append(plan)
+    return out
 
 
 def build_plans(graph: KnowledgeGraph, blueprint: Blueprint) -> list[NotePlan]:
@@ -108,4 +126,4 @@ def build_plans(graph: KnowledgeGraph, blueprint: Blueprint) -> list[NotePlan]:
     from .indexes import index_plans
 
     plans.extend(index_plans(blueprint, e_paths, graph, c_paths, m_path))
-    return plans
+    return dedupe_note_plans(plans)

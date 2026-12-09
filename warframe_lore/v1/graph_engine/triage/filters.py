@@ -95,6 +95,24 @@ _SKIP_TITLE_TOKENS = (
     "patch history",
     "weapon comparison",
 )
+_SKIP_TITLE_WORDS = (
+    "skin",
+    "bundle",
+    "collection",
+    "accessories",
+    "cosmetic",
+    "deluxe",
+    "heirloom",
+    "mission summary",
+    "survival mission",
+    "hud",
+    "mechanics",
+    "drop table",
+)
+_SKIP_TITLE_WORD_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(w) for w in _SKIP_TITLE_WORDS) + r")\b",
+    re.IGNORECASE,
+)
 _SKIP_SECTIONS = (
     "gallery",
     "media",
@@ -122,6 +140,11 @@ _SKIP_SECTIONS = (
     "cosmetics",
     "skins",
     "trivia",
+    "mission summary",
+    "survival mission",
+    "hud",
+    "mechanics",
+    "drop table",
 )
 _HIGH_VALUE_SECTIONS = (
     "overview",
@@ -179,6 +202,8 @@ def is_noise_document(title: str, url: str, text: str, category: str = "") -> bo
     if any(tok in url_low for tok in _SKIP_URL_TOKENS):
         return True
     if any(tok in title_low for tok in _SKIP_TITLE_TOKENS):
+        return True
+    if _SKIP_TITLE_WORD_RE.search(title_low):
         return True
     if any(tok in cat_low for tok in ("patch notes", "hotfixes", "promotional")):
         return True

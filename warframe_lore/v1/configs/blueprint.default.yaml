@@ -228,6 +228,32 @@ alias_stopwords:
   - "citation"
   - "transcription"
 
+# Corpus document-frequency guardrails for aliases (universe-agnostic).
+# An alias used by more documents than the entity's own name, or shared by
+# several entities, or a foreign document title, is rejected at consolidation.
+alias_guard:
+  doc_frequency_factor: 3
+  doc_frequency_floor: 3
+  max_entity_owners: 1
+  reject_patterns:
+    - '^\d+(?:[.,]\d+)?$'
+    - '^(?:one|two|three|four|five|six|seven|eight|nine|ten|last|final|next|previous)$'
+    - '^(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$'
+    - '^(?:un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|premier|première|second|seconde|troisième|dernier|dernière)$'
+    - '^(?:new|old|ancient|young|elder|senior|junior|true|false|good|evil|high|low|chosen|fallen|lost|remaining|surviving)$'
+    - '^\w{4,}(?:ed|ing)$'
+
+# Dominant entity type when one canonical name is documented under several types.
+entity_type_priority:
+  - "character"
+  - "event"
+  - "polity"
+  - "faction"
+  - "location"
+  - "concept"
+  - "arc"
+  - "lexicon"
+
 # Intra-type name normalization for duplicate fusion (matching keys only).
 name_normalization:
   articles: ["the", "le", "la", "les", "l"]
@@ -237,10 +263,12 @@ name_normalization:
     - "lieutenant"
     - "councilor"
     - "dr"
+    - "doctor"
     - "executor"
     - "general"
     - "commander"
     - "lord"
+    - "lady"
     - "king"
     - "queen"
     - "master"
@@ -248,6 +276,15 @@ name_normalization:
     - "sergeant"
     - "admiral"
     - "colonel"
+    - "archimedean"
+    - "archimedian"
+    - "house"
+    - "maison"
+    - "order of"
+    - "clan"
+    - "sister"
+    - "brother"
+    - "saint"
 
 # Generic typing guards applied at extraction and consolidation.
 type_guards:
@@ -263,12 +300,14 @@ type_guards:
 domain_promotion:
   polity_from: "faction"
   polity_to: "polity"
-  polity_attributes: ["regime_type", "government", "power_balance"]
+  polity_attributes: ["regime_type", "government", "power_balance", "ideology", "philosophy", "objectives"]
   polity_relation: "GOVERNS"
   lexicon_min_terms: 10
   lexicon_from: ["concept"]
   lexicon_to: "lexicon"
   lexicon_attribute: "definition"
+  lexicon_exclude_categories: ["mechanics", "damage types", "status effects", "gameplay", "game mechanics"]
+  lexicon_exclude_hints: ["gameplay", "damage type", "status effect", "mechanic", "cooldown", "mod slot"]
 
 entity_types:
   event:
@@ -305,7 +344,7 @@ entity_types:
       - "vehicles"
       - "ships"
     exclude_name_patterns:
-      - '\b(?:Specter|Golem|Turret|Drone|Trooper|Infantry|Mech|Rifle|Shotgun|Pistol|Sword|Armor|Skin|Pack|Bundle)\b'
+      - '\b(?:Specter|Golem|Turret|Drone|Trooper|Infantry|Mech|Rifle|Shotgun|Pistol|Sword|Armor|Skin|Pack|Bundle|Collection|Accessories|Cosmetic|Deluxe|Heirloom)\b'
     exclude_summary_patterns:
       - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:enemy|enemies|unit|units|boss|creature|monster|mechanic|status\s+effect|damage\s+type|deployable|consumable|gear|item|weapon|ability|ennemi|unité|créature|mécanique|objet|arme|capacité)\b'
     reclassify_excluded_to: "concept"
@@ -346,7 +385,7 @@ entity_types:
       - "abilities"
     exclude_name_patterns:
       - '\b(?:MK-?\d+|Mark\s+[IVX\d]+)\b'
-      - '\b(?:Lame|Blade|Armure|Armor|Rifle|Shotgun|Pistol|Launcher|Sword|Dagger|Bow|Cannon|Blueprint|Chassis|Systems|Skin|Helmet|Mod|Relic|Turret|Bundle|Pack)\b'
+      - '\b(?:Lame|Blade|Armure|Armor|Rifle|Shotgun|Pistol|Launcher|Sword|Dagger|Bow|Cannon|Blueprint|Chassis|Systems|Skin|Helmet|Mod|Relic|Turret|Bundle|Pack|Collection|Accessories|Cosmetic|Deluxe|Heirloom)\b'
     exclude_summary_patterns:
       - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des|variante\s+d[''’]|modified\s+|ancient\s+)\s*(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:weapon|rifle|shotgun|pistol|sword|blade|dagger|armor|equipment|cosmetic|skin|helmet|item|consumable|gear|resource|vehicle|spaceship|mechanic|status\s+effect|arme|fusil|épée|lame|armure|équipement|cosmétique|objet|ressource|véhicule|vaisseau|mécanique)\b'
     reclassify_excluded_to: "concept"
@@ -372,7 +411,7 @@ entity_types:
       - "mechanics"
       - "status effects"
     exclude_name_patterns:
-      - '\b(?:Dropship|Spacecraft|Starship|Cruiser|Frigate|Shuttle|Fighter|Tank|Turret|Drone|Rifle|Shotgun|Pistol|Sword|Armor|Blueprint|Skin)\b'
+      - '\b(?:Dropship|Spacecraft|Starship|Cruiser|Frigate|Shuttle|Fighter|Tank|Turret|Drone|Rifle|Shotgun|Pistol|Sword|Armor|Blueprint|Skin|Collection|Accessories|Cosmetic|Deluxe|Heirloom)\b'
     exclude_summary_patterns:
       - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:spaceship|starship|dropship|landing\s+craft|vessel|vehicle|aircraft|enemy\s+unit|combat\s+unit|heavy\s+unit|robotic\s+unit|weapon|item|mechanic|vaisseau|navette|véhicule|unité\s+ennemie|unité\s+de\s+combat|arme|objet|mécanique)\b'
     reclassify_excluded_to: "concept"
@@ -452,6 +491,7 @@ sections:
     interactions: "Interactions et causalité"
     stakes: "Enjeux et déroulement"
     sources: "Sources"
+    arc_suffix: "Arc"
   macro:
     overview: "Vue d'ensemble"
     balance: "Grands équilibres"

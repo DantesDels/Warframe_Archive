@@ -6,6 +6,7 @@ from ..blueprint import Blueprint
 from ..scraper.semantic.models import canonical_key
 from .entity_merge import cluster_entities, entity_keys
 from .graph import KnowledgeGraph
+from .guards.alias_corpus import AliasCorpusIndex
 from .guards.alias_rules import sanitize_aliases
 from .guards.domain_promotion import promote_domains
 from .guards.entity_sanitize import sanitize_cached_entity
@@ -45,6 +46,10 @@ def _resolve_pending(
     return resolved
 
 
+def _corpus(sources: dict[str, SourceExcerpt]) -> AliasCorpusIndex | None:
+    return AliasCorpusIndex.from_sources(sources) if sources else None
+
+
 def consolidate(
     batches: list[ExtractedBatch],
     sources: dict[str, SourceExcerpt],
@@ -57,13 +62,14 @@ def consolidate(
         for e in b.entities
         if (c := sanitize_cached_entity(e, blueprint)) is not None
     ]
-    raw_entities = sanitize_aliases(raw_entities, blueprint)
+    raw_entities = sanitize_aliases(raw_entities, blueprint, _corpus(sources))
     articles = blueprint.name_articles if blueprint else ()
     titles = blueprint.name_titles if blueprint else ()
     entities, id_map = cluster_entities(
         raw_entities, articles=articles, titles=titles
     )
-    entities, cross_map = dedupe_cross_type(entities)
+    priority = blueprint.entity_type_priority if blueprint else ()
+    entities, cross_map = dedupe_cross_type(entities, priority)
     for key, val in id_map.items():
         id_map[key] = cross_map.get(val, val)
     all_rels = [

@@ -11,7 +11,7 @@ from .entity_parsing import parse_entities, valid_source_id
 from .json_salvage import decode_llm_json, strip_reasoning
 from .models import Entity, ExtractedBatch, Relation, UnresolvedRelation
 from .triage.pipe_parser import has_pipe_records, parse_pipe_records
-from .triage.record_validators import clean_arc_or_era_label
+from .triage.record_validators import clean_arc_or_era_label, clean_evolution_note
 
 __all__ = ["parse_extraction", "strip_reasoning"]
 
@@ -110,7 +110,9 @@ def _relations(
         target = by_key.get(canonical_key(target_name))
         source_id = valid_source_id(raw.get("source_id"), alias_map, fallback)
         arc = clean_arc_or_era_label(str(raw.get("arc") or ""))
-        evolution = str(raw.get("evolution") or raw.get("evidence") or "").strip()
+        evolution = clean_evolution_note(
+            str(raw.get("evolution") or raw.get("evidence") or "")
+        )
         if source is not None and target is not None and source.id != target.id:
             relations.append(
                 Relation(

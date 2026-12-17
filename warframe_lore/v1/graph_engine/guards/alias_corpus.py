@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import Any
 
 from ...scraper.semantic.models import canonical_key
 from ..models import SourceExcerpt
@@ -11,6 +13,18 @@ from ..models import SourceExcerpt
 
 def _phrase_pattern(key: str) -> re.Pattern[str]:
     return re.compile(rf"(?:^|\s){re.escape(key)}(?:\s|$)")
+
+
+def _index_title(
+    titles: dict[str, list[str]], raw_title: str, doc_key: str
+) -> None:
+    for surface in (raw_title, raw_title.split("/", 1)[0]):
+        title_key = canonical_key(surface)
+        if not title_key:
+            continue
+        owners = titles.setdefault(title_key, [])
+        if doc_key not in owners:
+            owners.append(doc_key)
 
 
 @dataclass(slots=True)
@@ -22,19 +36,27 @@ class AliasCorpusIndex:
     _frequency: dict[str, int] = field(default_factory=dict)
 
     @classmethod
-    def from_sources(cls, sources: dict[str, SourceExcerpt]) -> AliasCorpusIndex:
-        """Group source excerpts by document and index their canonical titles."""
+    def from_sources(
+        cls,
+        sources: dict[str, SourceExcerpt],
+        *,
+        archive_entries: Iterable[Any] = (),
+    ) -> AliasCorpusIndex:
+        """Group source excerpts and archive entries by document and title."""
         parts: dict[str, list[str]] = {}
         titles: dict[str, list[str]] = {}
         for chunk_id, excerpt in sources.items():
             doc_key = chunk_id.split("::", 1)[0] or excerpt.url or chunk_id
             parts.setdefault(doc_key, []).append(excerpt.text)
-            title_key = canonical_key(excerpt.document_title)
-            if not title_key:
-                continue
-            owners = titles.setdefault(title_key, [])
-            if doc_key not in owners:
-                owners.append(doc_key)
+            _index_title(titles, excerpt.document_title, doc_key)
+        for entry in archive_entries:
+            doc_key = str(getattr(entry, "entry_id", "") or getattr(entry, "url", ""))
+            text = str(getattr(entry, "content", "") or "")
+            title = str(getattr(entry, "title", "") or "")
+            if doc_key and text:
+                parts.setdefault(doc_key, []).append(text)
+            if doc_key and title:
+                _index_title(titles, title, doc_key)
         documents = {
             doc: canonical_key("\n".join(texts)) for doc, texts in parts.items()
         }
@@ -53,7 +75,7 @@ class AliasCorpusIndex:
         return self._frequency[key]
 
     def is_foreign_document_title(self, alias: str, entity_name: str) -> bool:
-        """True when ``alias`` titles a document that never mentions the entity."""
+        """True when ``alias`` titles another document distinct from ``entity_name``."""
         alias_key = canonical_key(alias)
         host_docs = self.title_documents.get(alias_key)
         if not host_docs:
@@ -61,7 +83,10 @@ class AliasCorpusIndex:
         entity_key = canonical_key(entity_name)
         if not entity_key:
             return True
+        if entity_key == alias_key or entity_key in alias_key:
+            return False
         pattern = _phrase_pattern(entity_key)
+        # Accept only if the host document introduces ``entity_name`` in its lead.
         return not any(
-            pattern.search(self.documents.get(doc, "")) for doc in host_docs
+            pattern.search(self.documents.get(doc, "")[:240]) for doc in host_docs
         )

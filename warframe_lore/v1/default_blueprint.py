@@ -59,6 +59,11 @@ DEFAULT_BLUEPRINT_RAW = {
         "armor", "ship", "station", "planet", "city", "world", "void",
         "light", "shadow", "order", "empire", "war", "battle", "mission",
         "relay", "quotes", "transcript",
+        "comic", "comics", "market", "markets", "marketplace", "uncle", "aunt",
+        "plains", "plain", "runner", "runners", "sectarus", "arms-dealer",
+        "arms dealer", "dealer", "merchant", "shop", "store", "promo",
+        "promotion", "archimedean", "archimedian",
+        "secondary personality", "personality",
     ],
     "name_normalization": {
         "articles": ["the", "le", "la", "les", "l"],
@@ -120,13 +125,142 @@ DEFAULT_BLUEPRINT_RAW = {
             "mod slot",
         ],
     },
+    "content_filters": {
+        "url_tokens": [
+            "/merch", "/store/", "/shop/", "/promo", "/marketplace",
+            "/bundle", "/access-pack", "/early-access", "/supporter-pack",
+            "/charity", "/giveaway", "/product/",
+        ],
+        "title_tokens": [
+            "marketplace", "store page", "product page", "official shop",
+            "merchandise", "promotion", "discount", "t-shirt",
+            "community contest", "community cosmetics", "charity",
+            "charity event",
+        ],
+        "title_words": [
+            "promo", "sale", "sales", "shop", "store", "merch", "shirt",
+            "apparel", "giveaway", "charity",
+        ],
+        "promotional_categories": [
+            "merchandise", "store", "sales", "community",
+        ],
+        "stat_markers": [
+            "damage per second", "dps", "base damage", "critical chance",
+            "status chance", "patch history", "polarity", "drop table",
+            "accuracy", "recoil", "noise level", "zoom", "disposition",
+            "mastery rank",
+        ],
+    },
     "entity_types": {
-        "event": {"label": "Événements", "folder": "01_Chronologie"},
-        "arc": {"label": "Histoire et Arcs", "folder": "02_Histoire_et_Arcs"},
-        "character": {"label": "Personnages", "folder": "03_Personnages"},
-        "faction": {"label": "Factions", "folder": "04_Factions"},
+        "event": {
+            "label": "Événements",
+            "folder": "01_Chronologie",
+            "drop_categories": [
+                "trailers", "videos", "promotional", "patch notes",
+                "hotfixes", "updates", "marketing",
+            ],
+            "drop_summary_patterns": [
+                r"\b(?:promotional\s+)?(?:trailer|teaser|cinematic\s+video"
+                r"|bande-annonce|patch\s+notes?|hotfix|game\s+awards?"
+                r"|devstream)\b",
+            ],
+            "exclude_categories": [
+                "enemies", "enemy", "bosses", "units", "weapons", "armor",
+                "equipment", "items", "gear", "consumables", "deployables",
+                "cosmetics", "mods", "mechanics", "status effects",
+                "damage types", "abilities", "vehicles", "ships",
+            ],
+            "exclude_name_patterns": [
+                r"\b(?:Specter|Golem|Turret|Drone|Trooper|Infantry|Mech|Rifle"
+                r"|Shotgun|Pistol|Sword|Armor|Skin|Pack|Bundle|Collection"
+                r"|Accessories|Cosmetic|Deluxe|Heirloom)\b",
+            ],
+            "exclude_summary_patterns": [
+                r"\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+"
+                r"(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:enemy|enemies|unit|units|boss"
+                r"|creature|monster|mechanic|status\s+effect|damage\s+type"
+                r"|deployable|consumable|gear|item|weapon|ability|ennemi"
+                r"|unité|créature|mécanique|objet|arme|capacité)\b",
+            ],
+            "reclassify_excluded_to": "concept",
+        },
+        "arc": {
+            "label": "Histoire et Arcs",
+            "folder": "02_Histoire_et_Arcs",
+            "drop_categories": [
+                "trailers", "patch notes", "hotfixes", "promotional",
+            ],
+            "drop_summary_patterns": [
+                r"\b(?:promotional\s+)?(?:trailer|teaser|bande-annonce"
+                r"|patch\s+notes?|hotfix|game\s+awards?)\b",
+            ],
+        },
+        "character": {
+            "label": "Personnages",
+            "folder": "03_Personnages",
+            "drop_categories": [
+                "trailers", "patch notes", "hotfixes", "promotional",
+            ],
+            "exclude_categories": [
+                "weapons", "armor", "equipment", "cosmetics", "mods",
+                "upgrades", "items", "consumables", "gear", "resources",
+                "vehicles", "ships", "playable classes", "mechanics",
+                "status effects", "abilities",
+            ],
+            "exclude_name_patterns": [
+                r"\b(?:MK-?\d+|Mark\s+[IVX\d]+)\b",
+                r"\b(?:Lame|Blade|Armure|Armor|Rifle|Shotgun|Pistol|Launcher"
+                r"|Sword|Dagger|Bow|Cannon|Blueprint|Chassis|Systems|Skin"
+                r"|Helmet|Mod|Relic|Turret|Bundle|Pack|Collection|Accessories"
+                r"|Cosmetic|Deluxe|Heirloom)\b",
+            ],
+            "exclude_summary_patterns": [
+                r"\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des"
+                r"|variante\s+d['’]|modified\s+|ancient\s+)\s*"
+                r"(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:weapon|rifle|shotgun|pistol"
+                r"|sword|blade|dagger|armor|equipment|cosmetic|skin|helmet"
+                r"|item|consumable|gear|resource|vehicle|spaceship|mechanic"
+                r"|status\s+effect|arme|fusil|épée|lame|armure|équipement"
+                r"|cosmétique|objet|ressource|véhicule|vaisseau|mécanique)\b",
+            ],
+            "reclassify_excluded_to": "concept",
+        },
+        "faction": {
+            "label": "Factions",
+            "folder": "04_Factions",
+            "drop_categories": [
+                "trailers", "patch notes", "hotfixes", "promotional",
+            ],
+            "exclude_categories": [
+                "weapons", "armor", "equipment", "items", "cosmetics",
+                "vehicles", "ships", "spacecraft", "units", "enemy units",
+                "mechanics", "status effects",
+            ],
+            "exclude_name_patterns": [
+                r"\b(?:Dropship|Spacecraft|Starship|Cruiser|Frigate|Shuttle"
+                r"|Fighter|Tank|Turret|Drone|Rifle|Shotgun|Pistol|Sword|Armor"
+                r"|Blueprint|Skin|Collection|Accessories|Cosmetic|Deluxe"
+                r"|Heirloom)\b",
+            ],
+            "exclude_summary_patterns": [
+                r"\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+"
+                r"(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:spaceship|starship|dropship"
+                r"|landing\s+craft|vessel|vehicle|aircraft|enemy\s+unit"
+                r"|combat\s+unit|heavy\s+unit|robotic\s+unit|weapon|item"
+                r"|mechanic|vaisseau|navette|véhicule|unité\s+ennemie"
+                r"|unité\s+de\s+combat|arme|objet|mécanique)\b",
+            ],
+            "reclassify_excluded_to": "concept",
+        },
         "polity": {"label": "Systèmes politiques", "folder": "05_Systeme_Politique"},
-        "concept": {"label": "Concepts", "folder": "06_Concepts"},
+        "concept": {
+            "label": "Concepts",
+            "folder": "06_Concepts",
+            "drop_categories": ["patch notes", "hotfixes", "promotional"],
+            "drop_summary_patterns": [
+                r"\b(?:patch\s+notes?|hotfix|game\s+awards?|devstream)\b",
+            ],
+        },
         "lexicon": {"label": "Lexique", "folder": "07_Lexique"},
         "location": {"label": "Lieux", "folder": "08_Lieux"},
     },

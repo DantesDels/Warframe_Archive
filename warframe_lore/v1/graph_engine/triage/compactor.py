@@ -14,7 +14,7 @@ from .digest_helpers import (
     infer_title,
     subject_key,
 )
-from .filters import is_noise_chunk, score_chunk
+from .filters import NoisePolicy, is_noise_chunk, score_chunk
 
 __all__ = [
     "MAX_CORPUS_DIGESTS",
@@ -32,6 +32,7 @@ def triage_and_compact_chunks(
     titles: dict[str, str] | None = None,
     *,
     max_digests: int = MAX_CORPUS_DIGESTS,
+    policy: NoisePolicy | None = None,
 ) -> TriageResult:
     """Filter noise, deduplicate wiki mirrors, and build per-document lore digests."""
     title_map = titles or {}
@@ -41,7 +42,9 @@ def triage_and_compact_chunks(
             c
             for c in sanitized_chunks
             if c.text
-            and not is_noise_chunk(c, title_map.get(c.document_id, ""), strict=False)
+            and not is_noise_chunk(
+                c, title_map.get(c.document_id, ""), strict=False, policy=policy
+            )
         ]
         kept_set = {c.chunk_id for c in kept}
         return TriageResult(
@@ -57,7 +60,7 @@ def triage_and_compact_chunks(
     for chunk in sanitized_chunks:
         doc_key = chunk.url or chunk.document_id
         title = infer_title(chunk, title_map)
-        if is_noise_chunk(chunk, title, strict=True):
+        if is_noise_chunk(chunk, title, strict=True, policy=policy):
             skipped.append(chunk.chunk_id)
         else:
             by_doc[doc_key].append(chunk)

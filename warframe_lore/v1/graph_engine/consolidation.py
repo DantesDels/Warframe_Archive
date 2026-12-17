@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..blueprint import Blueprint
 from ..scraper.semantic.models import canonical_key
 from .entity_merge import cluster_entities, entity_keys
@@ -13,7 +15,7 @@ from .guards.entity_sanitize import sanitize_cached_entity
 from .guards.name_dedupe import dedupe_cross_type
 from .models import Entity, ExtractedBatch, Relation, SourceExcerpt
 from .relation_merge import merge_relations
-from .triage.record_validators import clean_arc_or_era_label
+from .triage.record_validators import clean_arc_or_era_label, clean_evolution_note
 
 
 def _resolve_pending(
@@ -39,21 +41,28 @@ def _resolve_pending(
                         tgt,
                         p.relation_type,
                         arc,
-                        p.dynamic_or_evolution,
+                        clean_evolution_note(p.dynamic_or_evolution),
                         list(p.source_ids),
                     )
                 )
     return resolved
 
 
-def _corpus(sources: dict[str, SourceExcerpt]) -> AliasCorpusIndex | None:
-    return AliasCorpusIndex.from_sources(sources) if sources else None
+def _corpus(
+    sources: dict[str, SourceExcerpt], archive_store: Any = None
+) -> AliasCorpusIndex | None:
+    entries = getattr(archive_store, "entries", None) or ()
+    if not sources and not entries:
+        return None
+    return AliasCorpusIndex.from_sources(sources, archive_entries=entries)
 
 
 def consolidate(
     batches: list[ExtractedBatch],
     sources: dict[str, SourceExcerpt],
     blueprint: Blueprint | None = None,
+    *,
+    archive_store: Any = None,
 ) -> KnowledgeGraph:
     """Fuse every Map result into one consolidated knowledge graph."""
     raw_entities = [
@@ -62,7 +71,9 @@ def consolidate(
         for e in b.entities
         if (c := sanitize_cached_entity(e, blueprint)) is not None
     ]
-    raw_entities = sanitize_aliases(raw_entities, blueprint, _corpus(sources))
+    raw_entities = sanitize_aliases(
+        raw_entities, blueprint, _corpus(sources, archive_store)
+    )
     articles = blueprint.name_articles if blueprint else ()
     titles = blueprint.name_titles if blueprint else ()
     entities, id_map = cluster_entities(
@@ -76,7 +87,7 @@ def consolidate(
         Relation(
             r.source_id_entity, r.target_id_entity, r.relation_type,
             clean_arc_or_era_label(r.arc_or_context),
-            r.dynamic_or_evolution, list(r.source_ids),
+            clean_evolution_note(r.dynamic_or_evolution), list(r.source_ids),
         )
         for b in batches for r in b.relations
     ] + _resolve_pending(batches, entities, articles, titles)

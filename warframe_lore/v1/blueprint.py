@@ -7,8 +7,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .scraper.json_collection.config_loader import parse_config_text
-
 
 @dataclass(slots=True)
 class EntityTypeSpec:
@@ -105,6 +103,7 @@ class Blueprint:
     name_titles: tuple[str, ...] = ()
     entity_type_priority: tuple[str, ...] = ()
     type_guards: tuple[TypeGuard, ...] = ()
+    content_filters: dict[str, tuple[str, ...]] = field(default_factory=dict)
     domain_promotion: PromotionSpec = field(default_factory=PromotionSpec)
 
     def folder_for(self, entity_type: str) -> str:
@@ -126,21 +125,13 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
 
 def load_blueprint(path: Path | str) -> Blueprint:
     """Load a blueprint from a YAML or JSON file on disk."""
-    raw = parse_config_text(Path(path).read_text(encoding="utf-8"))
-    return blueprint_from_dict(raw)
+    from .blueprint_loader import load_blueprint_file
+
+    return load_blueprint_file(path)
 
 
 def load_default_blueprint(custom_path: Path | str | None = None) -> Blueprint:
     """Load a custom blueprint, ``configs/blueprint.default.yaml``, or fallback."""
-    cfg_root = Path(__file__).resolve().parent / "configs"
-    if custom_path is not None:
-        cand = Path(custom_path)
-        for probe in (cand, cfg_root / cand):
-            if probe.is_file():
-                return load_blueprint(probe)
-    default_yaml = cfg_root / "blueprint.default.yaml"
-    if default_yaml.is_file():
-        return load_blueprint(default_yaml)
-    from .default_blueprint import DEFAULT_BLUEPRINT_RAW
+    from .blueprint_loader import load_default_blueprint_file
 
-    return blueprint_from_dict(DEFAULT_BLUEPRINT_RAW)
+    return load_default_blueprint_file(custom_path)

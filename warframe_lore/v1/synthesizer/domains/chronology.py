@@ -66,7 +66,9 @@ def chronology_plans(
 ) -> list[tuple[str, dict[str, Any], str, dict[str, Any], bool]]:
     """Build ``01_Chronologie/_Index.md`` and ``chronologie.canvas`` tuples."""
     folder = blueprint.vault.get("chronology_folder", "01_Chronologie")
-    events = sort_events_chronologically(graph)
+    events = [
+        ev for ev in sort_events_chronologically(graph) if ev.id in entity_paths
+    ]
     canvas_rel = f"{folder}/chronologie.canvas"
     canvas_data = chronology_canvas(graph, events, blueprint, entity_paths)
     sec = blueprint.sections.get("chronology", {})

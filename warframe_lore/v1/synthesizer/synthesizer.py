@@ -17,7 +17,13 @@ from .frontmatter import render_frontmatter
 from .grimoire.archive_callouts import inject_enrichment_blocks, plan_digest_and_match
 from .grimoire.deep_rag_writer import DeepRagSectionWriter
 from .grimoire.dialogue_plans import unmatched_dialogue_plans
-from .manifest import content_hash, is_locked, load_manifest, save_manifest
+from .manifest import (
+    content_hash,
+    is_locked,
+    load_manifest,
+    prune_stale_notes,
+    save_manifest,
+)
 from .planning import NotePlan, build_plans, dedupe_note_plans
 from .ports import VaultExporterPort
 
@@ -89,7 +95,8 @@ class ObsidianSynthesizer:
         to_write: list[tuple[NotePlan, str]] = []
         base = build_plans(graph, self.blueprint)
         extra = unmatched_dialogue_plans(base, self.retriever, self.blueprint)
-        for plan in dedupe_note_plans([*base, *extra]):
+        plans = dedupe_note_plans([*base, *extra])
+        for plan in plans:
             rel, prev_h = plan.relative_path, manifest.get(plan.relative_path, "")
             digest, same = plan_digest_and_match(
                 content_hash(plan.payload), plan.search_names, self.depth_mode,
@@ -110,10 +117,12 @@ class ObsidianSynthesizer:
         for idx, (plan, digest) in enumerate(to_write, start=1):
             if on_progress is not None:
                 on_progress(idx, len(to_write))
-            pref = prefetched.get(plan.relative_path)
-            self._write_plan(plan, digest, graph, pref, deep_writer)
+            self._write_plan(
+                plan, digest, graph, prefetched.get(plan.relative_path), deep_writer
+            )
             new_manifest[plan.relative_path] = digest
             report.written.append(plan.relative_path)
+        prune_stale_notes(self.exporter, manifest, {p.relative_path for p in plans})
         save_manifest(self.exporter, new_manifest)
         return report
 

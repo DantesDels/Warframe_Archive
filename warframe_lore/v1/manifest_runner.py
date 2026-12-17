@@ -7,9 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .blueprint import Blueprint, load_default_blueprint
-from .graph_engine.engine import GraphEngine
 from .graph_engine.graph import KnowledgeGraph
-from .graph_engine.json_store import JsonGraphStore
 from .manifest_models import UniverseManifest
 from .manifest_sources import collect_web_sources, ingest_structured_sources
 from .modalities.archive_store import RawArchiveStore
@@ -19,9 +17,8 @@ from .scraper.adapters.outbound.llm.openai_compat import (
     OpenAiCompatLlmAdapter,
 )
 from .scraper.ports.outbound.llm import LlmPort
-from .synthesizer.grimoire.compiler import GrimoireCompiler
-from .synthesizer.synthesizer import ObsidianSynthesizer, SynthesisReport
-from .synthesizer.vault import ObsidianVaultExporter
+from .synthesis_runner import run_synthesis
+from .synthesizer.synthesizer import SynthesisReport
 
 
 @dataclass(slots=True)
@@ -56,7 +53,7 @@ def run_universe_manifest(
     w_dir.mkdir(parents=True, exist_ok=True)
     blueprint = _resolve_manifest_blueprint(manifest)
     run_dir = export_dir or collect_web_sources(manifest, w_dir, http_client)
-    archive = RawArchiveStore.load_or_build(run_dir)
+    archive = RawArchiveStore.load_or_build(run_dir, blueprint=blueprint)
     ingest_structured_sources(manifest, archive, w_dir)
     archive.save()
 
@@ -68,33 +65,19 @@ def run_universe_manifest(
             max_calls=llm_max_calls, max_tokens=llm_max_tokens, api_key=llm_api_key,
         )
     )
-    graph = GraphEngine(
-        blueprint, llm_port, JsonGraphStore(store_dir),
-        batch_size=batch_size, max_workers=workers,
-    ).run(run_dir)
-
     vault_dir = manifest.output.obsidian_vault
-    report = ObsidianSynthesizer(
-        blueprint,
-        ObsidianVaultExporter(vault_dir),
-        llm=llm_port,
-        max_workers=workers,
-        depth_mode=manifest.output.depth_mode,
-        archive_store=archive,
+    run = run_synthesis(
+        run_dir, blueprint, llm_port,
+        store_dir=store_dir, vault_dir=vault_dir, archive=archive,
+        universe_name=manifest.universe_name, batch_size=batch_size,
+        max_workers=workers, depth_mode=manifest.output.depth_mode,
         narrator_persona=manifest.narrator_persona,
-    ).synthesize(graph)
-
-    grimoire_path: Path | None = None
-    if manifest.output.mega_grimoire is not None:
-        grimoire_path = GrimoireCompiler(blueprint).compile_vault(
-            vault_dir,
-            manifest.output.mega_grimoire,
-            universe_name=manifest.universe_name,
-            narrator_persona=manifest.narrator_persona,
-        )
+        grimoire_path=manifest.output.mega_grimoire,
+    )
     return ManifestRunOutcome(
-        export_dir=run_dir, vault_dir=vault_dir, mega_grimoire_path=grimoire_path,
-        graph=graph, synthesis=report, archive_entries=len(archive.entries),
+        export_dir=run.export_dir, vault_dir=run.vault_dir,
+        mega_grimoire_path=run.grimoire_path, graph=run.graph,
+        synthesis=run.synthesis, archive_entries=len(archive.entries),
         dialogue_graphs=len(archive.dialogue_graphs),
     )
 

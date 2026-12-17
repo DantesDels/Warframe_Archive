@@ -3,189 +3,30 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from ..documents import SourceChunk
+from .noise_policy import (
+    DEFAULT_NOISE_POLICY,
+    NARRATIVE_SECTION_HINTS,
+    SKIP_SECTIONS,
+    NoisePolicy,
+    noise_policy_from_blueprint,
+)
 
-_SKIP_URL_TOKENS = (
-    "package-lock.json",
-    "package.json",
-    "yarn.lock",
-    "pnpm-lock",
-    "tsconfig",
-    "docker-compose",
-    "dockerfile",
-    "requirements.txt",
-    "pyproject.toml",
-    "/.vscode/",
-    "/i18n/",
-    ".lzma",
-    "publicexport/manifest/",
-    "/eula",
-    "privacy-policy",
-    "terms-of-service",
-    "terms-of-use",
-    "cookie-policy",
-    "code-of-conduct",
-    "/dmca",
-    "/gdpr",
-    "droptable",
-    "community-art-pack",
-    "/community/creators",
-    "creator-program",
-    "/patch-notes/",
-    "/patch_notes/",
-    "/hotfix",
-    "/changelog",
-    "/release-notes",
-    "/update-notes",
-    "/supporter-pack",
-    "/merch",
-    "/store/",
-    "/shop/",
-    "/promocode",
-    "/twitch-drops",
-    "/giveaway",
-    "game-awards",
-    "returning-player",
-    "new-player-guide",
-    "beginners-guide",
-    "-access",
-    "/access-",
-)
-_SKIP_TITLE_TOKENS = (
-    "end user license",
-    "privacy policy",
-    "terms of service",
-    "terms of use",
-    "cookie policy",
-    "hotfix",
-    "patch notes",
-    "release notes",
-    "update notes",
-    "changelog",
-    "pc drops",
-    "drop table",
-    "animation set",
-    "package-lock",
-    "license.md",
-    "community art pack",
-    "new player guide",
-    "returning player",
-    "beginner's guide",
-    "beginners guide",
-    "creator program",
-    "buff & debuff",
-    "maneuvers",
-    "keybindings",
-    "mastery rank",
-    "game awards",
-    "twitch drops",
-    "supporter pack",
-    "starter pack",
-    "founder pack",
-    "season pass",
-    "battle pass",
-    "access pack",
-    "instant access",
-    "giveaway",
-    "sweepstakes",
-    "devstream",
-    "community stream",
-    "merch",
-    "patch history",
-    "weapon comparison",
-)
-_SKIP_TITLE_WORDS = (
-    "skin",
-    "bundle",
-    "collection",
-    "accessories",
-    "cosmetic",
-    "deluxe",
-    "heirloom",
-    "mission summary",
-    "survival mission",
-    "hud",
-    "mechanics",
-    "drop table",
-)
-_SKIP_TITLE_WORD_RE = re.compile(
-    r"\b(?:" + "|".join(re.escape(w) for w in _SKIP_TITLE_WORDS) + r")\b",
-    re.IGNORECASE,
-)
-_SKIP_SECTIONS = (
-    "gallery",
-    "media",
-    "videos",
-    "see also",
-    "external links",
-    "references",
-    "navbox",
-    "patch history",
-    "update history",
-    "release history",
-    "acquisition",
-    "drop locations",
-    "manufacturing",
-    "crafting",
-    "bugs",
-    "fixes",
-    "bug fixes",
-    "optimizations",
-    "known issues",
-    "stats",
-    "statistics",
-    "characteristics",
-    "arsenal",
-    "cosmetics",
-    "skins",
-    "trivia",
-    "mission summary",
-    "survival mission",
-    "hud",
-    "mechanics",
-    "drop table",
-)
+__all__ = [
+    "DEFAULT_NOISE_POLICY",
+    "NoisePolicy",
+    "is_noise_chunk",
+    "is_noise_document",
+    "noise_policy_from_blueprint",
+    "score_chunk",
+]
+
 _HIGH_VALUE_SECTIONS = (
-    "overview",
-    "lore",
-    "history",
-    "story",
-    "synopsis",
-    "plot",
-    "biography",
-    "background",
-    "origins",
-    "personality",
-    "psychology",
-    "ideology",
-    "philosophy",
-    "politics",
-    "chronology",
-    "timeline",
-    "summary",
-    "lead",
-)
-_STAT_MARKERS = (
-    "critical chance",
-    "crit chance",
-    "crit multiplier",
-    "status chance",
-    "fire rate",
-    "reload time",
-    "reload speed",
-    "magazine size",
-    "ammo max",
-    "attack speed",
-    "damage falloff",
-    "projectile speed",
-    "crafting cost",
-    "blueprint cost",
-    "drop chance",
-    "sell price",
-    "exclusive cosmetics",
-    "get instant access",
-    "limited-time bundle",
+    "lore", "history", "story", "synopsis", "plot", "biography", "background",
+    "origins", "personality", "psychology", "ideology", "philosophy",
+    "politics", "chronology", "timeline", "summary", "lead",
 )
 _SENTENCE_END_RE = re.compile(r"[.!?](?:\s|$)")
 _DROP_LINE_RE = re.compile(r"\b\d+(?:\.\d+)?\s*%|\{\s*\"[a-zA-Z0-9_]+\"\s*:")
@@ -194,40 +35,63 @@ _PATCH_BULLET_RE = re.compile(
     r"(?:^|\n)\s*(?:[-*•]\s*)?(?:fixed|changed|added|adjusted|optimized)\s+",
     re.IGNORECASE,
 )
+_HEADING_RE = re.compile(r"(?:^|\n)\s*(?:#{1,4}\s+|={2,4}\s*)([^\n=#]+)")
 
 
-def is_noise_document(title: str, url: str, text: str, category: str = "") -> bool:
+@lru_cache(maxsize=8)
+def _title_word_pattern(words: tuple[str, ...]) -> re.Pattern[str]:
+    return re.compile(
+        r"\b(?:" + "|".join(re.escape(w) for w in words) + r")\b",
+        re.IGNORECASE,
+    )
+
+
+def _has_narrative_section(text: str) -> bool:
+    for match in _HEADING_RE.finditer(text):
+        heading = match.group(1).strip().lower()
+        if any(hint in heading for hint in NARRATIVE_SECTION_HINTS):
+            return True
+    return False
+
+
+def is_noise_document(
+    title: str, url: str, text: str, category: str = "",
+    *, policy: NoisePolicy | None = None,
+) -> bool:
     """Return True when a whole document is patch/marketing/stat/boilerplate noise."""
+    pol = policy or DEFAULT_NOISE_POLICY
     url_low, title_low, cat_low = url.lower(), title.lower(), category.lower()
-    if any(tok in url_low for tok in _SKIP_URL_TOKENS):
+    if any(tok in url_low for tok in pol.url_tokens):
         return True
-    if any(tok in title_low for tok in _SKIP_TITLE_TOKENS):
+    if any(tok in title_low for tok in pol.title_tokens):
         return True
-    if _SKIP_TITLE_WORD_RE.search(title_low):
+    if _title_word_pattern(pol.title_words).search(title_low):
         return True
-    if any(tok in cat_low for tok in ("patch notes", "hotfixes", "promotional")):
+    if any(tok in cat_low for tok in pol.promotional_categories):
         return True
-    return _is_stat_or_patch_sheet(text)
+    return _is_stat_or_patch_sheet(text, pol)
 
 
 def is_noise_chunk(
-    chunk: SourceChunk, doc_title: str = "", *, strict: bool = True
+    chunk: SourceChunk, doc_title: str = "", *, strict: bool = True,
+    policy: NoisePolicy | None = None,
 ) -> bool:
     """Return True when a chunk is non-encyclopedic technical or tabular noise."""
+    pol = policy or DEFAULT_NOISE_POLICY
     sec_low = chunk.section.lower().strip()
-    if sec_low and any(tok in sec_low for tok in _SKIP_SECTIONS):
+    if sec_low and any(tok in sec_low for tok in SKIP_SECTIONS):
         return True
     text = chunk.text.strip()
-    if is_noise_document(doc_title, chunk.url, text):
+    if is_noise_document(doc_title, chunk.url, text, policy=pol):
         return True
     if strict and len(text) < 140 and not _SENTENCE_END_RE.search(text):
         return True
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if len(lines) >= 5:
+    if len(lines) >= pol.bulk_min_lines:
         noisy = sum(
             1 for ln in lines if _DROP_LINE_RE.search(ln) or _digit_ratio(ln) > 0.32
         )
-        if noisy / len(lines) >= 0.42:
+        if noisy / len(lines) >= pol.bulk_line_ratio:
             return True
     return False
 
@@ -263,11 +127,10 @@ def _digit_ratio(line: str) -> float:
     return sum(ch.isdigit() for ch in line) / max(1, len(line))
 
 
-def _is_stat_or_patch_sheet(text: str) -> bool:
+def _is_stat_or_patch_sheet(text: str, policy: NoisePolicy | None = None) -> bool:
+    pol = policy or DEFAULT_NOISE_POLICY
     low = text.lower()
     if len(_PATCH_BULLET_RE.findall(text)) >= 3:
         return True
-    stat_hits = sum(1 for m in _STAT_MARKERS if m in low)
-    if stat_hits >= 3 and len(_SENTENCE_END_RE.findall(text)) < 4:
-        return True
-    return False
+    stat_hits = sum(1 for m in pol.stat_markers if m in low)
+    return stat_hits >= pol.stat_hit_threshold and not _has_narrative_section(text)

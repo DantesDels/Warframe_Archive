@@ -7,10 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .blueprint import load_default_blueprint
-from .graph_engine.engine import GraphEngine
 from .graph_engine.graph import KnowledgeGraph
-from .graph_engine.json_store import JsonGraphStore
-from .modalities.archive_store import RawArchiveStore
 from .pipeline_stage1 import prepare_universe_sources, run_stage1_collection
 from .scraper.adapters.outbound.http.client import HttpClientAdapter
 from .scraper.adapters.outbound.llm.openai_compat import (
@@ -20,9 +17,8 @@ from .scraper.adapters.outbound.llm.openai_compat import (
 from .scraper.collect.cache import FetchCache
 from .scraper.ports.outbound.llm import LlmPort
 from .scraper.UI.workspace import WorkshopWorkspace
-from .synthesizer.grimoire.compiler import GrimoireCompiler
-from .synthesizer.synthesizer import ObsidianSynthesizer, SynthesisReport
-from .synthesizer.vault import ObsidianVaultExporter
+from .synthesis_runner import run_synthesis
+from .synthesizer.synthesizer import SynthesisReport
 
 
 @dataclass(slots=True)
@@ -87,37 +83,23 @@ def run_universal_pipeline(
         req.max_pages_per_source, req.max_depth, client,
     )
     blueprint = load_default_blueprint(req.blueprint_path)
-    archive = RawArchiveStore.load_or_build(export_dir)
     llm_port = llm or _build_llm(req)
-    store_dir = req.work_dir / "graph_store" / uid
-    graph = GraphEngine(
-        blueprint, llm_port, JsonGraphStore(store_dir), batch_size=req.batch_size
-    ).run(export_dir)
-    synth_llm = llm_port if req.hybrid_prose else None
-    report = ObsidianSynthesizer(
-        blueprint,
-        ObsidianVaultExporter(req.vault_dir),
-        llm=synth_llm,
-        depth_mode=req.depth_mode,
-        archive_store=archive,
+    run = run_synthesis(
+        export_dir, blueprint, llm_port,
+        store_dir=req.work_dir / "graph_store" / uid, vault_dir=req.vault_dir,
+        universe_name=req.universe_name, batch_size=req.batch_size,
+        hybrid_prose=req.hybrid_prose, depth_mode=req.depth_mode,
         narrator_persona=req.narrator_persona,
-    ).synthesize(graph)
-    grimoire: Path | None = None
-    if req.mega_grimoire_path is not None:
-        grimoire = GrimoireCompiler(blueprint).compile_vault(
-            req.vault_dir,
-            req.mega_grimoire_path,
-            universe_name=req.universe_name,
-            narrator_persona=req.narrator_persona,
-        )
+        grimoire_path=req.mega_grimoire_path,
+    )
     return UniversalPipelineResult(
         export_dir=export_dir,
-        store_dir=store_dir,
-        vault_dir=req.vault_dir,
+        store_dir=run.store_dir,
+        vault_dir=run.vault_dir,
         collected_documents=doc_count,
-        graph=graph,
-        synthesis=report,
-        mega_grimoire_path=grimoire,
+        graph=run.graph,
+        synthesis=run.synthesis,
+        mega_grimoire_path=run.grimoire_path,
     )
 
 

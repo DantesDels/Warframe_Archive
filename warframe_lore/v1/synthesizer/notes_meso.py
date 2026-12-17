@@ -84,19 +84,17 @@ def render_community_note(
     lines += ["", f"## {sections.get('interactions', 'Interactions internes')}", ""]
     source_ids: list[str] = []
     for relation in graph.relations:
-        if relation.source_id_entity not in member_ids:
-            continue
-        if relation.target_id_entity not in member_ids:
+        if (
+            relation.source_id_entity not in member_ids
+            or relation.target_id_entity not in member_ids
+        ):
             continue
         source = graph.entities[relation.source_id_entity]
         target = graph.entities[relation.target_id_entity]
         label = blueprint.relation_label(relation.relation_type)
         arc = f" *({relation.arc_or_context})*" if relation.arc_or_context else ""
-        evolution = (
-            f" — évolution : {relation.dynamic_or_evolution}"
-            if relation.dynamic_or_evolution
-            else ""
-        )
+        ev = relation.dynamic_or_evolution
+        evolution = f" — évolution : {ev}" if ev else ""
         lines.append(
             f"- [[{source.name}]] → [[{target.name}]] : {label}{arc}{evolution}"
         )

@@ -24,12 +24,26 @@ def refs_for_chunks(graph: KnowledgeGraph, chunk_ids: set[str]) -> set[str]:
     return refs
 
 
+def _is_empty_entity(graph: KnowledgeGraph, entity_id: str) -> bool:
+    """True when an entity has no fact and no source, hence no chapter to write."""
+    entity = graph.entities[entity_id]
+    if entity.facts:
+        return False
+    return not any(
+        source_id in graph.sources
+        for relation in graph.neighbors(entity_id)
+        for source_id in relation.source_ids
+    )
+
+
 def resolve_entity_paths(graph: KnowledgeGraph, blueprint: Blueprint) -> dict[str, str]:
-    """Assign unique relative Vault paths to every valid entity in ``graph``."""
+    """Assign unique relative Vault paths to every sourced entity in ``graph``."""
     paths: dict[str, str] = {}
     used: set[str] = set()
     for eid, ent in graph.entities.items():
         if ent.entity_type == "arc" and not clean_arc_or_era_label(ent.name):
+            continue
+        if _is_empty_entity(graph, eid):
             continue
         folder = blueprint.folder_for(ent.entity_type)
         path = f"{folder}/{slugify(ent.name) or eid}.md"

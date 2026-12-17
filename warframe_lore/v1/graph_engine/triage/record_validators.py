@@ -35,6 +35,7 @@ _IN_UNIVERSE_DATE_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 _NON_WORD_ONLY_RE = re.compile(r"^[\W_]+$")
+_LEAK_ASSIGN_RE = re.compile(r"\b[\w.-]{2,32}\s*=")
 
 RESERVED_ARC_LABELS: frozenset[str] = frozenset(
     {
@@ -144,6 +145,19 @@ def clean_fact_statement(raw: str) -> str:
     if cleaned.endswith(("—", "–", "-")) and len(cleaned.split()) <= 5:
         return ""
     return cleaned
+
+
+def clean_evolution_note(raw: str) -> str:
+    """Sanitize a relation evolution/evidence note and drop protocol leaks."""
+    text = str(raw or "").strip()
+    if not text or _LEAK_ASSIGN_RE.search(text) or _META_LEAK_RE.search(text):
+        return ""
+    clean = " ".join(
+        sanitize_wikitext(normalize_mixed_script(text), preserve_wikilinks=True).split()
+    ).strip()
+    if not clean or looks_like_attr_pairs(clean):
+        return ""
+    return clean[:400]
 
 
 def clean_arc_or_era_label(raw: str) -> str:

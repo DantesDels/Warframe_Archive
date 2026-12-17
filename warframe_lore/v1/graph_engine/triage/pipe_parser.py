@@ -9,6 +9,7 @@ from ...scraper.semantic.models import normalize_mixed_script
 from .record_validators import (
     RESERVED_ATTR_KEYS,
     clean_arc_or_era_label,
+    clean_evolution_note,
     clean_fact_statement,
     looks_like_attr_pairs,
 )
@@ -122,7 +123,7 @@ def _parse_relation_line(line: str) -> dict[str, Any] | None:
     arc = clean_arc_or_era_label(parts[4]) if len(parts) > 4 else ""
     ref = _first_ref(parts[5]) if len(parts) > 5 else ""
     raw_ev = _clean_cell(parts[6]) if len(parts) > 6 else ""
-    evol = "" if looks_like_attr_pairs(raw_ev) else raw_ev
+    evol = clean_evolution_note(raw_ev)
     return {
         "source": src, "type": rtype, "target": tgt,
         "arc": arc, "source_id": ref, "evolution": evol,

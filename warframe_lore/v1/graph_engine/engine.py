@@ -6,6 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 from ..blueprint import Blueprint
 from ..scraper.ports.outbound.llm import LlmPort
@@ -16,7 +17,7 @@ from .extraction import extract_batch, group_context_batches
 from .graph import KnowledgeGraph
 from .models import ExtractedBatch
 from .ports import GraphStorePort
-from .triage import triage_and_compact_chunks
+from .triage import noise_policy_from_blueprint, triage_and_compact_chunks
 from .triage.runtime import budget_exhausted, build_sources
 
 
@@ -46,17 +47,17 @@ class GraphEngine:
         return c
 
     def run(
-        self,
-        export_dir: Path | str,
-        *,
+        self, export_dir: Path | str, *,
         on_progress: Callable[[int, int, int], None] | None = None,
-        stop_event: Event | None = None,
+        stop_event: Event | None = None, archive_store: Any = None,
     ) -> KnowledgeGraph:
         """Build or update the knowledge graph from one Scraper v1 export."""
         export_path = Path(export_dir)
         verify_manifest(export_path)
         raw_chunks, titles = load_chunks(export_path), load_document_titles(export_path)
-        triage = triage_and_compact_chunks(raw_chunks, titles)
+        triage = triage_and_compact_chunks(
+            raw_chunks, titles, policy=noise_policy_from_blueprint(self.blueprint)
+        )
         raw_h = {c.chunk_id: c.content_hash() for c in raw_chunks}
         current = {**raw_h, **{d.chunk_id: d.content_hash() for d in triage.digests}}
         batches, pending, ack = self._partition_chunks(
@@ -90,7 +91,9 @@ class GraphEngine:
             msg = f"Échec complet de l'agent IA ({err} lot(s) en erreur) : {det}"
             raise RuntimeError(msg)
         src_map = build_sources(raw_chunks, triage.digests, titles)
-        graph = consolidate(batches, src_map, self.blueprint)
+        graph = consolidate(
+            batches, src_map, self.blueprint, archive_store=archive_store
+        )
         graph.analysis = analyze(graph)
         self.store.save_graph(graph)
         self.store.save_manifest(ack)

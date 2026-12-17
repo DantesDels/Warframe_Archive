@@ -59,9 +59,10 @@ def _overreaches_corpus(
     alias_freq = corpus.document_frequency(alias)
     name_freq = corpus.document_frequency(entity_name)
     threshold = max(
-        blueprint.alias_doc_freq_floor, blueprint.alias_doc_freq_factor * name_freq
+        blueprint.alias_doc_freq_floor,
+        blueprint.alias_doc_freq_factor * max(1, name_freq),
     )
-    return alias_freq > threshold
+    return alias_freq >= threshold
 
 
 def sanitize_aliases(
@@ -92,7 +93,7 @@ def sanitize_aliases(
                 continue
             ak = canonical_key(alias)
             other = canonical_surfaces.get(ak)
-            if ak != own and other is not None and alias.strip() == other:
+            if ak != own and other is not None and not other.islower():
                 continue
             if len(owners.get(ak, ())) > max_owners:
                 continue

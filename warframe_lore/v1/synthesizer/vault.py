@@ -32,6 +32,11 @@ class ObsidianVaultExporter:
         tmp.write_text(content, encoding="utf-8")
         os.replace(tmp, path)
 
+    def delete_note(self, relative_path: str) -> None:
+        path = self._resolve(relative_path)
+        if path.is_file():
+            path.unlink()
+
     def list_notes(self) -> list[str]:
         return sorted(
             path.relative_to(self.root).as_posix()

@@ -41,3 +41,31 @@ def is_locked(note_content: str) -> bool:
     """True when the existing note frontmatter carries locked: true."""
     fields, _ = parse_frontmatter(note_content)
     return fields.get("locked") is True
+
+
+def prune_stale_notes(
+    exporter: VaultExporterPort,
+    prev_manifest: dict[str, str],
+    active_paths: set[str],
+) -> list[str]:
+    """Delete previously generated non-locked notes absent from ``active_paths``."""
+    deleter = getattr(exporter, "delete_note", None)
+    if deleter is None:
+        return []
+    candidates = (set(prev_manifest) | set(exporter.list_notes())) - active_paths
+    removed: list[str] = []
+    for rel in sorted(candidates):
+        if rel.startswith("."):
+            continue
+        existing = exporter.read_note(rel)
+        if existing is None:
+            continue
+        if rel.endswith(".md"):
+            fields, _ = parse_frontmatter(existing)
+            if fields.get("locked") is True or (
+                rel not in prev_manifest and not fields.get("content_hash")
+            ):
+                continue
+        deleter(rel)
+        removed.append(rel)
+    return removed

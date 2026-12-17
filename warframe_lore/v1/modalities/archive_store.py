@@ -7,7 +7,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..graph_engine.triage.filters import is_noise_document
+from ..graph_engine.triage.filters import (
+    NoisePolicy,
+    is_noise_document,
+    noise_policy_from_blueprint,
+)
 from ..scraper.collect.wikitext.sanitize import sanitize_wikitext
 from ..scraper.storage import read_json, write_json
 from .archive_helpers import (
@@ -46,7 +50,6 @@ class RawArchiveEntry:
             str(raw.get("source_id") or ""), str(raw.get("category") or ""), skeys,
         )
 
-
 class RawArchiveStore:
     """Persistent store of intact primary archives and normalized dialogue graphs."""
 
@@ -59,13 +62,13 @@ class RawArchiveStore:
         self, doc: dict[str, Any], *,
         source_modalities: list[str] | None = None,
         dictionaries: dict[str, dict[str, str]] | None = None,
+        policy: NoisePolicy | None = None,
     ) -> None:
         """Classify and store a document intact (or normalize if dialogue_graph)."""
         mod = classify_document_modality(doc, source_modalities=source_modalities)
         doc_id = str(doc.get("id") or doc.get("name") or f"raw-{len(self.entries)}")
-        title = str(
-            doc.get("title") or doc.get("page_title") or doc.get("name") or doc_id
-        )
+        t = doc.get("title") or doc.get("page_title") or doc.get("name") or doc_id
+        title = str(t)
         url = str(doc.get("url") or doc.get("page_url") or doc.get("source_url") or "")
         src_id = str(doc.get("sourceId") or doc.get("source_id") or doc_id)
         if mod == "dialogue_graph":
@@ -79,7 +82,7 @@ class RawArchiveStore:
                 return
         raw_txt = str(doc.get("content_markdown") or doc.get("content") or "").strip()
         text, cat = sanitize_wikitext(raw_txt), str(doc.get("category") or "")
-        if not text or is_noise_document(title, url, text, cat):
+        if not text or is_noise_document(title, url, text, cat, policy=policy):
             return
         keys = extract_subject_keys(title, cat)
         entry = RawArchiveEntry(doc_id, title, mod, text, url, src_id, cat, keys)
@@ -97,28 +100,30 @@ class RawArchiveStore:
         write_json(mod_dir / "dialogue_graphs.json", graphs)
 
     @classmethod
-    def load_or_build(cls, export_dir: Path | str) -> RawArchiveStore:
+    def load_or_build(
+        cls, export_dir: Path | str, *, blueprint: Any = None
+    ) -> RawArchiveStore:
         """Load persisted modalities or hydrate intact docs from ``export_dir``."""
         root, store = Path(export_dir), cls(export_dir)
+        policy = noise_policy_from_blueprint(blueprint)
         arch_p = root / "modalities" / "raw_archives.jsonl"
         diag_p = root / "modalities" / "dialogue_graphs.json"
         if arch_p.is_file() or diag_p.is_file():
-            rows = (
-                arch_p.read_text(encoding="utf-8").splitlines()
-                if arch_p.is_file() else []
-            )
-            for ln in rows:
-                if ln.strip():
-                    store._ingest_persisted_row(json.loads(ln))
+            raw_a = arch_p.read_text(encoding="utf-8") if arch_p.is_file() else ""
+            for line in raw_a.splitlines():
+                if line.strip():
+                    store._ingest_persisted_row(json.loads(line), policy)
             for raw_g in read_json(diag_p, []) or []:
                 if isinstance(raw_g, dict):
                     store.dialogue_graphs.append(DialogueGraph.from_dict(raw_g))
             return store
         for doc in iter_raw_export_docs(root):
-            store.add_document(doc)
+            store.add_document(doc, policy=policy)
         return store
 
-    def _ingest_persisted_row(self, raw_row: dict[str, Any]) -> None:
+    def _ingest_persisted_row(
+        self, raw_row: dict[str, Any], policy: NoisePolicy | None = None
+    ) -> None:
         e = RawArchiveEntry.from_dict(raw_row)
         if e.modality == "dialogue_graph":
             dg = normalize_dialogue_payload(
@@ -129,5 +134,6 @@ class RawArchiveStore:
                 self.dialogue_graphs.append(dg)
                 return
         e.text = sanitize_wikitext(e.text)
-        if e.text and not is_noise_document(e.title, e.url, e.text, e.category):
+        noisy = is_noise_document(e.title, e.url, e.text, e.category, policy=policy)
+        if e.text and not noisy:
             self.entries.append(e)

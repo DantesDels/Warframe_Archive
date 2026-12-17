@@ -15,45 +15,45 @@ MAX_BATCH_CHARS = 18_500
 MAX_PROMPT_CHARS = 9_000
 DEFAULT_EXTRACT_MAX_TOKENS = 4_096
 
-_SYSTEM_TEMPLATE = (
-    "Extract a strictly sourced encyclopedic knowledge graph from [CHUNK] blocks.\n"
-    "Output ONLY compact pipe-delimited lines (no prose, no JSON, no fences):\n"
-    "E|Name|type|Alias1;Alias2|EraOrArc|C0|Complete factual sentence|key=val;key=val\n"
-    "R|SubjectEntity|RELATION_TYPE|ObjectEntity|EraOrArc|C0|Short role or cause\n"
-    "STRICT type (MUST be one of these exact words): {entity_types}\n"
-    "STRICT RELATION_TYPE (MUST be one of these exact words): {relation_types}\n"
-    "MANDATORY ORDER:\n"
-    "- FIRST write one E| line for every proper entity of every chunk.\n"
-    "  Never name an entity in an R| line before declaring it with its E| line.\n"
-    "- THEN write R| lines for those entities (aim 10-14):\n"
+_SYSTEM_TEMPLATE_LINES = (
+    "Extract a strictly sourced encyclopedic knowledge graph from [CHUNK] blocks.",
+    "Output ONLY compact pipe-delimited lines (no prose, no JSON, no fences):",
+    "E|Name|type|Alias1;Alias2|EraOrArc|C0|Complete factual sentence|key=val;key=val",
+    "R|SubjectEntity|RELATION_TYPE|ObjectEntity|EraOrArc|C0|Short role or cause",
+    "STRICT type (MUST be one of these exact words): {entity_types}",
+    "STRICT RELATION_TYPE (MUST be one of these exact words): {relation_types}",
+    "MANDATORY ORDER:",
+    "- FIRST write one E| line for every proper entity of every chunk.",
+    "  Never name an entity in an R| line before declaring it with its E| line.",
+    "- THEN write R| lines for those entities (aim 10-14):",
     "  * Causal chains: TRIGGERS (déclenche), CONSEQUENCE_OF (conséquence_de), "
-    "PRECEDES.\n"
+    "PRECEDES.",
     "  * Event actors/factions: INVOLVES_ACTOR (implique_acteur), "
-    "INVOLVES_FACTION (implique_faction).\n"
+    "INVOLVES_FACTION (implique_faction).",
     "  * Affiliations/conflicts: BELONGS_TO (membre_de), LEADS, "
-    "OPPOSES (opposé_à), ALLIED_WITH.\n"
+    "OPPOSES (opposé_à), ALLIED_WITH.",
     "  * Governance/lexicon: GOVERNS (gouverne) for rulers of a territory, "
-    "DEFINES/EXPLAINS for a term and what defines it.\n"
-    "Rules:\n"
-    "- Put real proper entity names from text in Name, SubjectEntity, ObjectEntity.\n"
+    "DEFINES/EXPLAINS for a term and what defines it.",
+    "Rules:",
+    "- Put real proper entity names from text in Name, SubjectEntity, ObjectEntity.",
     "- An Alias MUST be another proper name or an exclusive nickname found in "
     "the text. NEVER a generic noun, a role, a title, an adjective, a participle "
-    "or the title of another document.\n"
-    "- Never put generic nouns (players, child, general, night, relay) as aliases.\n"
+    "or the title of another document.",
+    "- Never put generic nouns (players, child, general, night, relay) as aliases.",
     "- Type as lexicon ONLY a coined universe-specific term explicitly defined in "
     "the text, and put its definition in key=val definition=. Use concept for "
-    "real-world notions, gameplay systems or mechanics.\n"
+    "real-world notions, gameplay systems or mechanics.",
     "- For factions, orders and regimes, fill ideology and regime_type when the "
-    "text states their doctrine, rule or goals.\n"
-    "- Column 5 (EraOrArc) MUST be a named in-universe era or narrative arc, else -.\n"
-    "  NEVER put chunk ids (C0), version numbers (15.5), release dates, or types.\n"
-    "- Column 6 MUST be the exact chunk ref (C0, C1, ...). Write - for empty cells.\n"
-    "- Column 7 of E| MUST be a complete sentence (NEVER key=val, type=, chunk=).\n"
+    "text states their doctrine, rule or goals.",
+    "- Column 5 (EraOrArc) MUST be a named in-universe era or narrative arc, else -.",
+    "  NEVER put chunk ids (C0), version numbers (15.5), release dates, or types.",
+    "- Column 6 MUST be the exact chunk ref (C0, C1, ...). Write - for empty cells.",
+    "- Column 7 of E| MUST be a complete sentence (NEVER key=val, type=, chunk=).",
     "- Only classify true historical/narrative happenings as event (NEVER enemies, "
-    "weapons, game mechanics, or trailers).\n"
+    "weapons, game mechanics, or trailers).",
     "- Optional key=val keys: era, date, order, arc_kind, psychology, motivations, "
     "evolution, major_actions, ideology, philosophy, objectives, regime_type, "
-    "origins, current_state, category, narrative_role, definition."
+    "origins, current_state, category, narrative_role, definition.",
 )
 
 
@@ -79,7 +79,7 @@ def group_context_batches(
 
 def build_system_prompt(blueprint: Blueprint) -> str:
     """Render the static system prompt cached across all extraction batches."""
-    return _SYSTEM_TEMPLATE.format(
+    return "\n".join(_SYSTEM_TEMPLATE_LINES).format(
         entity_types=", ".join(blueprint.entity_types),
         relation_types=", ".join(blueprint.relation_types),
     )

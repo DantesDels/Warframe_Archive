@@ -16,20 +16,15 @@ import logging
 from pathlib import Path
 
 from .blueprint import load_default_blueprint
-from .graph_engine.engine import GraphEngine
-from .graph_engine.json_store import JsonGraphStore
 from .manifest_models import load_universe_manifest
 from .manifest_runner import run_universe_manifest
-from .modalities.archive_store import RawArchiveStore
 from .pipeline import UniversalPipelineRequest, run_universal_pipeline
 from .scraper.adapters.outbound.llm.openai_compat import (
     LlmBudget,
     OpenAiCompatLlmAdapter,
 )
 from .scraper.storage import default_data_dir
-from .synthesizer.grimoire.compiler import GrimoireCompiler
-from .synthesizer.synthesizer import ObsidianSynthesizer
-from .synthesizer.vault import ObsidianVaultExporter
+from .synthesis_runner import run_synthesis
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -106,31 +101,25 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run_downstream(args: argparse.Namespace) -> int:
     blueprint = load_default_blueprint(args.blueprint)
-    archive = RawArchiveStore.load_or_build(args.export_dir)
     budget = LlmBudget(
         enabled=True, endpoint=args.endpoint, model=args.model,
         max_calls=args.max_calls, max_tokens=args.max_tokens, api_key=args.api_key,
     )
     llm = OpenAiCompatLlmAdapter(budget, api_key=args.api_key)
-    graph = GraphEngine(
-        blueprint, llm, JsonGraphStore(args.store_dir), batch_size=args.batch_size
-    ).run(args.export_dir)
-    report = ObsidianSynthesizer(
-        blueprint, ObsidianVaultExporter(args.vault_dir),
-        llm=None if args.deterministic_prose else llm,
-        depth_mode=args.depth_mode, archive_store=archive,
-        narrator_persona=args.narrator_persona,
-    ).synthesize(graph)
-    if args.mega_grimoire is not None:
-        GrimoireCompiler(blueprint).compile_vault(
-            args.vault_dir, args.mega_grimoire,
-            universe_name=args.export_dir.parent.name,
-            narrator_persona=args.narrator_persona,
-        )
+    run = run_synthesis(
+        args.export_dir, blueprint, llm,
+        store_dir=args.store_dir, vault_dir=args.vault_dir,
+        universe_name=args.export_dir.parent.name, batch_size=args.batch_size,
+        hybrid_prose=not args.deterministic_prose,
+        depth_mode=args.depth_mode, narrator_persona=args.narrator_persona,
+        grimoire_path=args.mega_grimoire,
+    )
     print(
-        f"Graphe : {len(graph.entities)} entités, {len(graph.relations)} relations. "
-        f"Vault : {len(report.written)} notes écrites, "
-        f"{len(report.up_to_date)} à jour, {len(report.locked)} verrouillées."
+        f"Graphe : {len(run.graph.entities)} entités, "
+        f"{len(run.graph.relations)} relations. "
+        f"Vault : {len(run.synthesis.written)} notes écrites, "
+        f"{len(run.synthesis.up_to_date)} à jour, "
+        f"{len(run.synthesis.locked)} verrouillées."
     )
     return 0
 

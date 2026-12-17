@@ -10,12 +10,7 @@ from threading import Event
 from typing import Any
 
 from .....blueprint import load_default_blueprint
-from .....graph_engine.engine import GraphEngine
-from .....graph_engine.json_store import JsonGraphStore
-from .....modalities.archive_store import RawArchiveStore
-from .....synthesizer.grimoire.compiler import GrimoireCompiler
-from .....synthesizer.synthesizer import ObsidianSynthesizer
-from .....synthesizer.vault import ObsidianVaultExporter
+from .....synthesis_runner import run_synthesis
 from ....adapters.outbound.llm.endpoint_probe import (
     LOCAL_LLM_PRESETS,
     detect_parallel_slots,
@@ -106,46 +101,25 @@ def run_ai_synthesis(
         max_calls=max(0, int(config.max_calls)), api_key=key,
     )
     llm = llm_adapter if llm_adapter is not None else OpenAiCompatLlmAdapter(budget)
-    store_dir = run_dir / "synthese_ia" / "graph_store"
-    vault_dir = run_dir / "synthese_ia" / "vault"
     workers = 1 if llm_adapter is not None else detect_parallel_slots(config.endpoint)
-    graph = GraphEngine(
-        blueprint, llm, JsonGraphStore(store_dir),
+    run = run_synthesis(
+        run_dir, blueprint, llm,
+        universe_name=universe_id or run_dir.parent.name,
         batch_size=config.batch_size, max_workers=workers,
-    ).run(run_dir, on_progress=on_progress, stop_event=stop_event)
-    synth_cb = (
-        (lambda d, t: on_stage_status(f"Vault : {d}/{t} fiches…"))
-        if on_stage_status is not None
-        else None
-    )
-    archive = RawArchiveStore.load_or_build(run_dir)
-    report = ObsidianSynthesizer(
-        blueprint, ObsidianVaultExporter(vault_dir),
-        llm=llm if config.hybrid_prose else None, max_workers=workers,
-        depth_mode=config.depth_mode, archive_store=archive,
+        hybrid_prose=config.hybrid_prose, depth_mode=config.depth_mode,
         narrator_persona=config.narrator_persona,
-    ).synthesize(graph, on_progress=synth_cb, stop_event=stop_event)
-    stopped = stop_event is not None and stop_event.is_set()
-    grimoire_path = (
-        GrimoireCompiler(blueprint).compile_vault(
-            vault_dir, run_dir / "synthese_ia" / "Grimoire_Complet.md",
-            universe_name=universe_id or run_dir.parent.name,
-            narrator_persona=config.narrator_persona,
-        )
-        if config.compile_grimoire and not stopped
-        else None
+        grimoire_path=(
+            run_dir / "synthese_ia" / "Grimoire_Complet.md"
+            if config.compile_grimoire else None
+        ),
+        workspace=workspace, universe_id=universe_id,
+        on_progress=on_progress, on_stage_status=on_stage_status,
+        stop_event=stop_event,
     )
-    if workspace is not None and universe_id and not stopped:
-        if on_stage_status is not None:
-            on_stage_status("Arbitrage IA des conflits…")
-        from ....truth.pipeline import analyze_universe_truth
-
-        analyze_universe_truth(
-            workspace, universe_id, llm_adapter=llm, auto_resolve=True
-        )
     calls, toks = int(getattr(llm, "calls", 0)), int(getattr(llm, "tokens_used", 0))
     return AiSynthesisOutcome(
-        run_dir, store_dir, vault_dir, len(graph.entities), len(graph.relations),
-        len(report.written), len(report.up_to_date), len(report.locked),
-        calls, toks, grimoire_path,
+        run.export_dir, run.store_dir, run.vault_dir,
+        len(run.graph.entities), len(run.graph.relations),
+        len(run.synthesis.written), len(run.synthesis.up_to_date),
+        len(run.synthesis.locked), calls, toks, run.grimoire_path,
     )

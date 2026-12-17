@@ -15,6 +15,7 @@ from .guards.entity_sanitize import sanitize_cached_entity
 from .guards.name_dedupe import dedupe_cross_type
 from .models import Entity, ExtractedBatch, Relation, SourceExcerpt
 from .relation_merge import merge_relations
+from .triage.filters import is_noise_document, noise_policy_from_blueprint
 from .triage.record_validators import clean_arc_or_era_label, clean_evolution_note
 
 
@@ -57,6 +58,17 @@ def _corpus(
     return AliasCorpusIndex.from_sources(sources, archive_entries=entries)
 
 
+def _filter_sources(
+    sources: dict[str, SourceExcerpt], blueprint: Blueprint | None
+) -> tuple[dict[str, SourceExcerpt], set[str]]:
+    pol = noise_policy_from_blueprint(blueprint)
+    noisy = {
+        cid for cid, s in sources.items()
+        if is_noise_document(s.document_title, s.url, s.text, policy=pol)
+    }
+    return {c: s for c, s in sources.items() if c not in noisy}, noisy
+
+
 def consolidate(
     batches: list[ExtractedBatch],
     sources: dict[str, SourceExcerpt],
@@ -65,13 +77,20 @@ def consolidate(
     archive_store: Any = None,
 ) -> KnowledgeGraph:
     """Fuse every Map result into one consolidated knowledge graph."""
-    raw_entities = [
-        c
-        for b in batches
-        for e in b.entities
-        if (c := sanitize_cached_entity(e, blueprint)) is not None
-    ]
-    corpus = _corpus(sources, archive_store)
+    clean_srcs, noisy_ids = _filter_sources(sources, blueprint)
+    raw_entities: list[Entity] = []
+    for b in batches:
+        for e in b.entities:
+            c = sanitize_cached_entity(e, blueprint)
+            if c is None:
+                continue
+            if noisy_ids and c.facts:
+                kept_f = [f for f in c.facts if f.source_id not in noisy_ids]
+                if not kept_f:
+                    continue
+                c = Entity(c.id, c.name, c.entity_type, c.aliases, c.attributes, kept_f)
+            raw_entities.append(c)
+    corpus = _corpus(clean_srcs, archive_store)
     raw_entities = sanitize_aliases(raw_entities, blueprint, corpus)
     articles = blueprint.name_articles if blueprint else ()
     titles = blueprint.name_titles if blueprint else ()
@@ -81,7 +100,8 @@ def consolidate(
     )
     priority = blueprint.entity_type_priority if blueprint else ()
     entities, cross_map = dedupe_cross_type(
-        entities, priority, articles=articles, titles=titles
+        entities, priority,
+        articles=articles, titles=titles, variant_suffixes=suffixes,
     )
     entities = sanitize_aliases(entities, blueprint, corpus)
     for key, val in id_map.items():
@@ -90,9 +110,11 @@ def consolidate(
         Relation(
             r.source_id_entity, r.target_id_entity, r.relation_type,
             clean_arc_or_era_label(r.arc_or_context),
-            clean_evolution_note(r.dynamic_or_evolution), list(r.source_ids),
+            clean_evolution_note(r.dynamic_or_evolution),
+            [s for s in r.source_ids if s not in noisy_ids],
         )
         for b in batches for r in b.relations
+        if not (noisy_ids and r.source_ids and set(r.source_ids) <= noisy_ids)
     ] + _resolve_pending(batches, entities, articles, titles)
     valid_ids = {e.id for e in entities}
     relations = [
@@ -101,4 +123,4 @@ def consolidate(
     ]
     entities = promote_domains(entities, relations, blueprint)
     entities.sort(key=lambda e: (-len(e.facts), e.name.casefold()))
-    return KnowledgeGraph({e.id: e for e in entities}, relations, sources)
+    return KnowledgeGraph({e.id: e for e in entities}, relations, clean_srcs)

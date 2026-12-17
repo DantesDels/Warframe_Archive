@@ -20,6 +20,7 @@ a = Analysis(
         'warframe_lore.v1.manifest_ingest',
         'warframe_lore.v1.aval_cli',
         'warframe_lore.v1.modalities.doc_identity',
+        'warframe_lore.v1.graph_engine.guards.variant_keys',
         'warframe_lore.v1.graph_engine.triage.noise_policy',
         'warframe_lore.v1.scraper.discovery.sync_scope',
         'warframe_lore.v1.scraper.use_cases.pipeline.stages_lore_filter',

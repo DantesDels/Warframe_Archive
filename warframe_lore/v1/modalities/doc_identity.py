@@ -6,6 +6,7 @@ import hashlib
 import re
 from urllib.parse import unquote, urlparse
 
+from ..scraper.semantic.models import canonical_key
 from ..scraper.slugs import slugify
 
 _GENERIC_PAGE_TITLES = frozenset({
@@ -49,8 +50,6 @@ def disambiguate_generic_title(
     title: str, url: str, universe_name: str = ""
 ) -> str:
     """Append URL leaf slug when ``title`` is empty or a generic root/universe name."""
-    from ..scraper.semantic.models import canonical_key
-
     clean_title = " ".join(str(title or "").split()).strip()
     leaf = _meaningful_url_leaf(url)
     if not clean_title:
@@ -59,13 +58,27 @@ def disambiguate_generic_title(
         return clean_title
     t_key = canonical_key(clean_title)
     u_key = canonical_key(universe_name) if universe_name else ""
+    host_key = _host_brand_key(url)
     leaf_key = canonical_key(leaf)
     if not leaf_key or leaf_key == t_key or leaf_key in t_key:
         return clean_title
-    is_generic = t_key in _GENERIC_PAGE_TITLES or (u_key and t_key == u_key)
+    is_generic = (
+        t_key in _GENERIC_PAGE_TITLES
+        or (u_key and t_key == u_key)
+        or (host_key and t_key == host_key)
+    )
     if is_generic:
         return f"{clean_title} — {leaf}"
     return clean_title
+
+
+def _host_brand_key(url: str) -> str:
+    host = (urlparse(str(url or "")).hostname or "").lower()
+    for prefix in ("www.", "wiki.", "en.", "fr."):
+        if host.startswith(prefix):
+            host = host[len(prefix) :]
+    stem = host.split(".", 1)[0]
+    return canonical_key(stem) if len(stem) >= 3 else ""
 
 
 def _meaningful_url_leaf(url: str) -> str:

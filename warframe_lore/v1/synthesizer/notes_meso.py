@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..blueprint import Blueprint
@@ -13,11 +14,12 @@ from .citations import sources_callout
 def _chapter_title(
     label: str, _graph: KnowledgeGraph, sections: dict[str, Any]
 ) -> str:
-    """Render a consistent harmonized arc title carrying the ``(Arc)`` suffix."""
+    """Render a consistent harmonized arc title without duplicate ``(Arc)`` suffixes."""
     base = clean_plain_label(label) or label.strip()
     suffix = str(sections.get("arc_suffix") or "Arc").strip()
-    tag = f"({suffix})"
-    return base if base.casefold().endswith(tag.casefold()) else f"{base} {tag}"
+    strip_re = rf"(?:\s*\({re.escape(suffix)}\)|\s+\b{re.escape(suffix)}\b)+$"
+    core = re.sub(strip_re, "", base, flags=re.IGNORECASE).strip(" —–-:") or base
+    return f"{core} ({suffix})"
 
 
 def community_payload(

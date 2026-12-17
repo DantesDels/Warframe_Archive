@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from ...blueprint import Blueprint
-from ...graph_engine.graph import KnowledgeGraph
+from ...graph_engine.graph import Community, KnowledgeGraph
+from ...graph_engine.guards.name_keys import has_variant_suffix
 from ...graph_engine.triage.record_validators import clean_arc_or_era_label
+from ...scraper.semantic.models import canonical_key
 from ...scraper.slugs import slugify
 
 
@@ -54,20 +56,62 @@ def resolve_entity_paths(graph: KnowledgeGraph, blueprint: Blueprint) -> dict[st
     return paths
 
 
+def _is_valid_arc_community(
+    graph: KnowledgeGraph, comm: Community, blueprint: Blueprint
+) -> bool:
+    label = clean_arc_or_era_label(comm.label)
+    if len(comm.entity_ids) < 2 or not label:
+        return False
+    if not any(graph.neighbors(eid) for eid in comm.entity_ids):
+        return False
+    if has_variant_suffix(label, blueprint.name_variant_suffixes):
+        return False
+    for tid in ("arc", "event"):
+        spec = blueprint.entity_types.get(tid)
+        if spec and (spec.should_drop(label) or spec.is_excluded(label)):
+            return False
+    char_spec = blueprint.entity_types.get("character")
+    if char_spec and char_spec.is_excluded(label):
+        return False
+    members = [graph.entities[e] for e in comm.entity_ids if e in graph.entities]
+    member_ids = {m.id for m in members}
+    attested = {
+        canonical_key(a)
+        for m in members
+        for a in (
+            *(f.arc_or_context for f in m.facts),
+            str(m.attributes.get("era") or ""),
+        )
+        if clean_arc_or_era_label(a)
+    } | {
+        canonical_key(r.arc_or_context)
+        for r in graph.relations
+        if r.source_id_entity in member_ids
+        and r.target_id_entity in member_ids
+        and clean_arc_or_era_label(r.arc_or_context)
+    }
+    lkey = canonical_key(label)
+    if lkey in attested:
+        return True
+    if all(m.entity_type in {"concept", "lexicon"} for m in members):
+        return False
+    non_arc_keys = {
+        canonical_key(e.name)
+        for e in graph.entities.values()
+        if e.entity_type in {"concept", "lexicon"}
+    }
+    return lkey not in non_arc_keys
+
+
 def resolve_community_paths(
     graph: KnowledgeGraph, blueprint: Blueprint
 ) -> dict[int, tuple[str, str]]:
-    """Assign Vault paths to connected, non-singleton communities with valid labels."""
+    """Assign Vault paths to connected narrative communities without promo noise."""
     folder = blueprint.vault["arcs_folder"]
     paths: dict[int, tuple[str, str]] = {}
     used: set[str] = set()
     for comm in graph.analysis.communities if graph.analysis else []:
-        has_edge = any(graph.neighbors(eid) for eid in comm.entity_ids)
-        if (
-            len(comm.entity_ids) < 2
-            or not has_edge
-            or not clean_arc_or_era_label(comm.label)
-        ):
+        if not _is_valid_arc_community(graph, comm, blueprint):
             continue
         slug = slugify(comm.label) or str(comm.id)
         stem = f"{folder}/arc-{slug}"

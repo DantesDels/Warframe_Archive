@@ -75,9 +75,11 @@ DEFAULT_BLUEPRINT_RAW = {
             "clan", "sister", "brother", "saint",
         ],
         "variant_suffixes": [
-            "prime", "deluxe", "alpha", "beta", "gamma", "omega", "mark",
-            "mk", "ii", "iii", "iv", "v", "plus", "zero", "neo", "proto",
-            "corrupted", "variant", "edition",
+            "prime", "deluxe", "elite", "apex", "special", "limited",
+            "collector", "prototype", "alpha", "beta", "gamma", "omega",
+            "mark", "mk", "ii", "iii", "iv", "v", "plus", "zero", "neo",
+            "proto", "corrupted", "awakened", "ascended", "exalted",
+            "variant", "edition", "model", "series", "version",
         ],
     },
     "invalid_roles": [
@@ -134,11 +136,15 @@ DEFAULT_BLUEPRINT_RAW = {
         "lexicon_attribute": "definition",
         "lexicon_exclude_categories": [
             "mechanics", "damage types", "status effects", "gameplay",
-            "game mechanics",
+            "game mechanics", "user interface", "account", "networking",
+            "matchmaking", "trading", "controls", "guides", "tutorials",
+            "soundtrack", "music",
         ],
         "lexicon_exclude_hints": [
             "gameplay", "damage type", "status effect", "mechanic", "cooldown",
-            "mod slot",
+            "mod slot", "matchmaking", "2fa", "two-factor", "account",
+            "multiplayer", "quick start", "user interface", "keybinding",
+            "trading", "play style", "soundtrack",
         ],
     },
     "content_filters": {
@@ -148,7 +154,14 @@ DEFAULT_BLUEPRINT_RAW = {
             "/supporter-pack", "/charity", "/giveaway", "/product/",
             "/login", "/signin", "/sign-in", "/signup", "/sign-up",
             "/register", "/eula", "/volunteers", "/cosplay", "/contest",
-            "/contests", "github.com/search", "/.github/", "/.vscode/",
+            "/contests", "/convention", "/conventions", "/autograph",
+            "/catering", "/calendar", "/mustache", "/moustache",
+            "/fundraiser", "/music-policy", "/content-policy",
+            "/creator-policy", "/fan-kit", "/press-kit", "/2fa",
+            "/two-factor", "/account", "/matchmaking", "/multiplayer",
+            "/quick-start", "/quickstart", "/getting-started", "/trading",
+            "/keybindings", "/controls", "/soundtrack", "/ost",
+            "github.com/search", "/.github/", "/.vscode/",
             "/.idea/", "/node_modules/", "package-lock.json", "package.json",
             "tsconfig.json", "docker-compose", "requirements.txt",
             "settings.json", "launch.json", "license.md", "readme.md",
@@ -161,7 +174,17 @@ DEFAULT_BLUEPRINT_RAW = {
             "charity event", "sign in", "log in", "create an account",
             "end user license", "start playing today", "play for free",
             "player stats", "weapon stats", "usage stats", "farming guide",
-            "build guide", "leveling guide", "tier list", "package-lock",
+            "build guide", "leveling guide", "tier list", "quick start",
+            "getting started", "multiplayer guide", "beginner guide",
+            "player guide", "how to play", "account link",
+            "account management", "account security", "two-factor",
+            "two factor", "matchmaking", "keybindings", "controls guide",
+            "trading guide", "trade system", "cosplay contest",
+            "community calendar", "charity campaign", "charity stream",
+            "mustache", "moustache", "music policy", "content policy",
+            "streaming policy", "autograph", "catering", "panel schedule",
+            "event shop", "official soundtrack", "original soundtrack",
+            "tracklist", "track list", "play style", "package-lock",
             "package.json", "tsconfig.json", "docker-compose",
             "requirements.txt", "settings.json", "launch.json",
             "license.md", "readme.md", "contributing.md", "dépôts git:",
@@ -171,16 +194,24 @@ DEFAULT_BLUEPRINT_RAW = {
             "promo", "sale", "sales", "shop", "store", "merch", "shirt",
             "apparel", "giveaway", "giveaways", "charity", "login",
             "signin", "signup", "eula", "volunteers", "cosplay",
-            "contest", "contests", "bundles", "dockerfile",
+            "contest", "contests", "bundles", "dockerfile", "2fa",
+            "matchmaking", "keybindings", "soundtrack", "ost", "tracklist",
+            "autographs", "catering", "fundraiser", "moustache", "mustache",
         ],
         "exact_titles": [
             "stats", "statistics", "login", "sign in", "log in", "readme",
             "license", "changelog", "settings", "volunteers", "cosplay",
-            "merch", "bundles", "giveaway",
+            "merch", "bundles", "giveaway", "guide", "guides", "account",
+            "navigation", "matchmaking", "multiplayer", "controls",
+            "trading", "drops", "abilities", "soundtrack", "music",
+            "credits", "staff", "creators", "partners",
         ],
         "promotional_categories": [
             "merchandise", "store", "sales", "community", "cosplay",
-            "contests", "legal", "builds", "farming",
+            "contests", "legal", "builds", "farming", "conventions",
+            "real-world", "charity", "soundtrack", "soundtracks", "music",
+            "user interface", "account", "networking", "matchmaking",
+            "trading", "tutorials", "how-to", "crossover", "collaborations",
         ],
         "stat_markers": [
             "damage per second", "dps", "base damage", "critical chance",
@@ -189,7 +220,9 @@ DEFAULT_BLUEPRINT_RAW = {
             "build requirements", "accuracy", "recoil", "noise level",
             "zoom", "disposition", "mastery rank", "sprint speed",
             "ability strength", "ability duration", "ability range",
-            "ability efficiency",
+            "ability efficiency", "play style", "playstyle", "tracklist",
+            "composed by", "two-factor authentication", "account security",
+            "port forwarding", "trading tax",
         ],
         "repo_skip_dirs": [
             ".git", ".github", ".vscode", ".idea", ".devcontainer",
@@ -226,12 +259,21 @@ DEFAULT_BLUEPRINT_RAW = {
             "folder": "01_Chronologie",
             "drop_categories": [
                 "trailers", "videos", "promotional", "patch notes",
-                "hotfixes", "updates", "marketing",
+                "hotfixes", "updates", "marketing", "conventions",
+                "real-world", "charity", "contests", "cosplay", "soundtrack",
+                "music", "user interface", "account", "tutorials", "guides",
+                "trading", "matchmaking", "networking", "crossovers",
             ],
             "drop_summary_patterns": [
                 r"\b(?:promotional\s+)?(?:trailer|teaser|cinematic\s+video"
                 r"|bande-annonce|patch\s+notes?|hotfix|game\s+awards?"
-                r"|devstream)\b",
+                r"|devstream|cosplay|charity|fundraiser|mustache|moustache"
+                r"|autograph|catering|convention\s+panel|music\s+policy"
+                r"|content\s+policy|streaming\s+policy|two-factor|2fa"
+                r"|account\s+security|matchmaking|quick\s+start"
+                r"|multiplayer\s+guide|trading\s+system|user\s+interface"
+                r"|soundtrack|track\s*list|crossover\s+with"
+                r"|video\s+game\s+studio|game\s+developer)\b",
             ],
             "exclude_categories": [
                 "enemies", "enemy", "bosses", "units", "weapons", "armor",
@@ -258,10 +300,17 @@ DEFAULT_BLUEPRINT_RAW = {
             "folder": "02_Histoire_et_Arcs",
             "drop_categories": [
                 "trailers", "patch notes", "hotfixes", "promotional",
+                "conventions", "real-world", "charity", "contests",
+                "cosplay", "soundtrack", "user interface", "account",
+                "tutorials", "guides", "trading", "matchmaking",
             ],
             "drop_summary_patterns": [
                 r"\b(?:promotional\s+)?(?:trailer|teaser|bande-annonce"
-                r"|patch\s+notes?|hotfix|game\s+awards?)\b",
+                r"|patch\s+notes?|hotfix|game\s+awards?|cosplay|charity"
+                r"|fundraiser|mustache|moustache|autograph|catering"
+                r"|convention|music\s+policy|content\s+policy|two-factor|2fa"
+                r"|matchmaking|quick\s+start|multiplayer\s+guide|trading"
+                r"|soundtrack|track\s*list)\b",
             ],
         },
         "character": {
@@ -304,6 +353,16 @@ DEFAULT_BLUEPRINT_RAW = {
             "folder": "04_Factions",
             "drop_categories": [
                 "trailers", "patch notes", "hotfixes", "promotional",
+                "conventions", "real-world", "charity", "contests",
+                "cosplay", "soundtrack", "music", "account", "guides",
+                "crossovers",
+            ],
+            "drop_summary_patterns": [
+                r"\b(?:cosplay|charity|fundraiser|mustache|moustache"
+                r"|autograph|catering|convention|music\s+policy"
+                r"|content\s+policy|streaming\s+policy|video\s+game\s+studio"
+                r"|game\s+developer|publisher|esports|content\s+creator"
+                r"|crossover\s+with|soundtrack)\b",
             ],
             "exclude_categories": [
                 "weapons", "armor", "equipment", "items", "cosmetics",
@@ -332,13 +391,49 @@ DEFAULT_BLUEPRINT_RAW = {
         "concept": {
             "label": "Concepts",
             "folder": "06_Concepts",
-            "drop_categories": ["patch notes", "hotfixes", "promotional"],
+            "drop_categories": [
+                "patch notes", "hotfixes", "promotional", "conventions",
+                "real-world", "charity", "contests", "cosplay", "soundtrack",
+                "music", "user interface", "account", "tutorials", "guides",
+                "trading", "matchmaking", "networking", "controls",
+            ],
             "drop_summary_patterns": [
-                r"\b(?:patch\s+notes?|hotfix|game\s+awards?|devstream)\b",
+                r"\b(?:patch\s+notes?|hotfix|game\s+awards?|devstream|cosplay"
+                r"|charity|fundraiser|mustache|moustache|autograph|catering"
+                r"|music\s+policy|content\s+policy|two-factor|2fa"
+                r"|account\s+security|matchmaking|port\s+forwarding|upnp"
+                r"|quick\s+start|multiplayer\s+guide|beginner\s+guide"
+                r"|keybindings?|user\s+interface|hud\s+element"
+                r"|navigation\s+menu|trading\s+tax|soundtrack|track\s*list)\b",
             ],
         },
-        "lexicon": {"label": "Lexique", "folder": "07_Lexique"},
-        "location": {"label": "Lieux", "folder": "08_Lieux"},
+        "lexicon": {
+            "label": "Lexique",
+            "folder": "07_Lexique",
+            "drop_categories": [
+                "user interface", "account", "tutorials", "guides",
+                "trading", "matchmaking", "networking", "controls",
+                "soundtrack",
+            ],
+            "drop_summary_patterns": [
+                r"\b(?:two-factor|2fa|account\s+security|matchmaking"
+                r"|quick\s+start|multiplayer\s+guide|user\s+interface"
+                r"|keybindings?|trading\s+tax|soundtrack|cosplay|charity)\b",
+            ],
+        },
+        "location": {
+            "label": "Lieux",
+            "folder": "08_Lieux",
+            "drop_categories": [
+                "conventions", "real-world", "user interface", "guides",
+                "account", "matchmaking",
+            ],
+            "drop_summary_patterns": [
+                r"\b(?:convention\s+center|autograph|catering|user\s+interface"
+                r"|navigation\s+menu|matchmaking|quick\s+start"
+                r"|multiplayer\s+guide|two-factor|2fa)\b",
+            ],
+        },
     },
     "relation_types": {
         "TRIGGERS": {"label": "déclenche"},

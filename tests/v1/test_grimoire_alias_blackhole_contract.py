@@ -187,7 +187,9 @@ class TestIntraTypeDedupeAndBookUniqueness:
         names = {e.name for e in graph.entities.values()}
         assert "Magnus Vorn" in names
         assert "Vorn" not in names
-        assert {"Nova", "Nova Prime"} <= names
+        assert "Nova" in names and "Nova Prime" not in names
+        nova = next(e for e in graph.entities.values() if e.name == "Nova")
+        assert "Nova Prime" in nova.aliases
 
     def test_cross_type_name_dedupe_yields_single_book_chapter(self) -> None:
         bp = _bp()

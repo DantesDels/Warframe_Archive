@@ -55,9 +55,8 @@ class GraphEngine:
         export_path = Path(export_dir)
         verify_manifest(export_path)
         raw_chunks, titles = load_chunks(export_path), load_document_titles(export_path)
-        triage = triage_and_compact_chunks(
-            raw_chunks, titles, policy=noise_policy_from_blueprint(self.blueprint)
-        )
+        pol = noise_policy_from_blueprint(self.blueprint)
+        triage = triage_and_compact_chunks(raw_chunks, titles, policy=pol)
         raw_h = {c.chunk_id: c.content_hash() for c in raw_chunks}
         current = {**raw_h, **{d.chunk_id: d.content_hash() for d in triage.digests}}
         batches, pending, ack = self._partition_chunks(
@@ -90,7 +89,7 @@ class GraphEngine:
             det = str(getattr(self.llm, "last_error", "") or "aucune réponse valide")
             msg = f"Échec complet de l'agent IA ({err} lot(s) en erreur) : {det}"
             raise RuntimeError(msg)
-        src_map = build_sources(raw_chunks, triage.digests, titles)
+        src_map = build_sources(raw_chunks, triage.digests, titles, policy=pol)
         graph = consolidate(
             batches, src_map, self.blueprint, archive_store=archive_store
         )

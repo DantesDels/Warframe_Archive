@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from ..graph_engine.models import SourceExcerpt
+from ..graph_engine.triage.filters import is_noise_document
+from ..scraper.slugs import repair_mojibake
 
 _EXCERPT_LIMIT = 300
 
@@ -14,18 +16,24 @@ def sources_callout(
     sources: dict[str, SourceExcerpt],
     title: str,
 ) -> list[str]:
-    """Render unique sources as a foldable Obsidian cite callout."""
+    """Render unique narrative sources as a foldable Obsidian cite callout."""
     lines = [f"> [!cite]- {title}"]
-    unique = list(dict.fromkeys(source_ids))
-    if not unique:
-        lines.append("> (aucune source)")
-        return lines
+    unique = [s for s in dict.fromkeys(source_ids) if s]
+    rendered = 0
     for source_id in unique:
         excerpt = sources.get(source_id)
         if excerpt is None:
+            if "::" in source_id:
+                continue
             lines.append(f"> - `{source_id}`")
+            rendered += 1
             continue
-        text = " ".join(excerpt.text.split())[:_EXCERPT_LIMIT]
-        label = excerpt.document_title or excerpt.url or source_id
+        if is_noise_document(excerpt.document_title, excerpt.url, excerpt.text):
+            continue
+        text = repair_mojibake(" ".join(excerpt.text.split()))[:_EXCERPT_LIMIT]
+        label = repair_mojibake(excerpt.document_title or excerpt.url or source_id)
         lines.append(f"> - **{label}** (`{source_id}`) : {text}")
+        rendered += 1
+    if rendered == 0:
+        lines.append("> (aucune source)")
     return lines

@@ -22,16 +22,63 @@ _CONFUSABLES_RAW: dict[str, str] = {
     "Υ": "Y", "Χ": "X",
 }
 _CONFUSABLES_MAP = str.maketrans(_CONFUSABLES_RAW)
+_MOJIBAKE_PAIRS: tuple[tuple[str, str], ...] = (
+    ("â€™", "’"),
+    ("â€˜", "‘"),
+    ("â€œ", "“"),
+    ("â€\x9d", "”"),
+    ("â€“", "–"),
+    ("â€”", "—"),
+    ("â€¦", "…"),
+    ("â€¢", "•"),
+    ("Ã©", "é"),
+    ("Ã¨", "è"),
+    ("Ãª", "ê"),
+    ("Ã«", "ë"),
+    ("Ã ", "à"),
+    ("Ã¢", "â"),
+    ("Ã¤", "ä"),
+    ("Ã®", "î"),
+    ("Ã¯", "ï"),
+    ("Ã´", "ô"),
+    ("Ã¶", "ö"),
+    ("Ã¹", "ù"),
+    ("Ã»", "û"),
+    ("Ã¼", "ü"),
+    ("Ã§", "ç"),
+    ("Ã‰", "É"),
+    ("Ãˆ", "È"),
+    ("Ã€", "À"),
+    ("Ã‡", "Ç"),
+    ("Å“", "œ"),
+    ("Å’", "Œ"),
+    ("Â«", "«"),
+    ("Â»", "»"),
+    ("Â ", " "),
+)
+_MOJIBAKE_HINT_RE = re.compile(r"â€|Ã[©¨ª« ¢¤®¯´¶¹»¼§‰ˆ€‡]|Å[“’]|Â[«» ]")
+
+
+def repair_mojibake(text: str) -> str:
+    """Repair common UTF-8 sequences misdecoded through CP1252 or Latin-1."""
+    if not text or not _MOJIBAKE_HINT_RE.search(text):
+        return text
+    repaired = text
+    for bad, good in _MOJIBAKE_PAIRS:
+        if bad in repaired:
+            repaired = repaired.replace(bad, good)
+    return re.sub(r"â€(?=[A-Za-zÀ-ÿ\s.,;!?])", "”", repaired)
 
 
 def fold_confusables(text: str) -> str:
     """Apply NFKC normalization and fold Cyrillic/Greek homoglyphs to Latin."""
-    return unicodedata.normalize("NFKC", text.strip()).translate(_CONFUSABLES_MAP)
+    clean = repair_mojibake(text).strip()
+    return unicodedata.normalize("NFKC", clean).translate(_CONFUSABLES_MAP)
 
 
 def normalize_mixed_script(text: str) -> str:
-    """Repair words mixing Latin and Cyrillic/Greek homoglyphs (e.g. Hӧllvania)."""
-    nfkc = unicodedata.normalize("NFKC", text.strip())
+    """Repair mojibake and words mixing Latin with Cyrillic/Greek homoglyphs."""
+    nfkc = unicodedata.normalize("NFKC", repair_mojibake(text).strip())
     if not _CONFUSABLE_CHAR_RE.search(nfkc):
         return nfkc
     return "".join(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from ...slugs import repair_mojibake
 from .template_clean import replace_template
 
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -45,7 +46,9 @@ _RAW_PIPE_KV_RE = re.compile(r"^\s*\|\s*[A-Za-z0-9_ -]{1,36}\s*=.*$", re.MULTILI
 _WIKI_LINK_RE = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]")
 _EXT_LINK_RE = re.compile(r"\[(https?://[^\s\]]+)(?:\s+([^\]]+))?\]")
 _BROKEN_LINK_TAIL_RE = re.compile(
-    r"(?:^|(?<=[\s(]))[^\[\]\n|]{1,80}\|([^\[\]\n|]{1,80})\]\]"
+    r"(?:^|(?<=[\s(]))"
+    r"(?:[A-Z0-9/][^\s\[\]|]{0,60}(?:\s+[A-Z0-9][^\s\[\]|]{0,30}){0,2}|[^\s\[\]|]{1,60})"
+    r"\|([^\[\]\n|]{1,80})\]\]"
 )
 _NON_NARRATIVE_SECTION_RE = re.compile(
     r"(?im)^(?:#{2,4}\s+|={2,4}\s*)"
@@ -53,7 +56,8 @@ _NON_NARRATIVE_SECTION_RE = re.compile(
     r"|known\s+issues|offerings|vendor\s+offerings|acquisition|drop\s+locations?"
     r"|drop\s+tables?|manufacturing|crafting|build\s+requirements|gallery|media"
     r"|videos|see\s+also|external\s+links|references|stats|statistics"
-    r"|characteristics|cosmetics|skins|trivia)\s*=*\s*$"
+    r"|characteristics|cosmetics|skins|trivia|play\s*style|abilities|tips?"
+    r"|track\s*list(?:ing)?|soundtrack|controls|trading|matchmaking)\s*=*\s*$"
 )
 _ANY_SECTION_RE = re.compile(r"(?m)^(?:#{2,4}\s+|={2,4}\s*)\S")
 
@@ -96,7 +100,7 @@ def sanitize_wikitext(text: str, *, preserve_wikilinks: bool = False) -> str:
     """Strip raw MediaWiki templates, section/gallery tags and interwiki noise."""
     if not text:
         return ""
-    cleaned = _HTML_COMMENT_RE.sub("", text)
+    cleaned = _HTML_COMMENT_RE.sub("", repair_mojibake(text))
     cleaned = _DATA_URI_RE.sub("", cleaned)
     cleaned = _BLOCK_TAG_RE.sub("", cleaned)
     cleaned = _VOID_TAG_RE.sub("", cleaned)

@@ -7,6 +7,7 @@ from .guards.name_keys import (
     ambiguous_character_prefixes,
     character_prefix_subsumed,
     entity_keys,
+    has_variant_suffix,
     name_subsumed,
     primary_keys,
 )
@@ -22,12 +23,13 @@ def _same_referent(
 ) -> bool:
     if group[0].entity_type != candidate.entity_type:
         return False
-    cand_p = primary_keys(candidate, articles, titles)
-    cand_all = entity_keys(candidate, articles, titles)
+    cand_p = primary_keys(candidate, articles, titles, variant_suffixes)
+    cand_all = entity_keys(candidate, articles, titles, variant_suffixes)
     is_char = candidate.entity_type == "character"
     for member in group:
-        mem_p = primary_keys(member, articles, titles)
-        if (cand_p & entity_keys(member, articles, titles)) or (mem_p & cand_all):
+        mem_p = primary_keys(member, articles, titles, variant_suffixes)
+        mem_all = entity_keys(member, articles, titles, variant_suffixes)
+        if (cand_p & mem_all) or (mem_p & cand_all):
             return True
         if name_subsumed(cand_p, mem_p) or name_subsumed(mem_p, cand_p):
             return True
@@ -43,10 +45,13 @@ def _same_referent(
     return False
 
 
-def _merge_group(group: list[Entity]) -> Entity:
+def _merge_group(
+    group: list[Entity], variant_suffixes: tuple[str, ...] = ()
+) -> Entity:
     is_char = group[0].entity_type == "character"
     group.sort(
         key=lambda e: (
+            has_variant_suffix(e.name, variant_suffixes),
             normalize_mixed_script(e.name) != e.name,
             0 if (is_char and 2 <= len(e.name.split()) <= 4) else 1,
             -len(e.facts), -len(e.name),
@@ -112,7 +117,7 @@ def cluster_entities(
     merged, id_map = [], {}
     for group in clusters:
         if group:
-            winner = _merge_group(group)
+            winner = _merge_group(group, variant_suffixes)
             merged.append(winner)
             for item in group:
                 id_map[item.id] = winner.id

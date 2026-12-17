@@ -69,7 +69,7 @@ def test_character_prefix_variants_fuse_while_variant_suffixes_and_ambiguous_sta
                 "character",
                 facts=[Fact("Sora Dawn Bloom awakened the choir.", "s2")],
             ),
-            # Variant suffix ("Prime") must stay distinct.
+            # Variant suffix ("Prime") fuses into the canonical base entity.
             Entity("v1", "Lyra", "character", facts=[Fact("Lyra stood watch.", "s1")]),
             Entity(
                 "v2",
@@ -94,7 +94,9 @@ def test_character_prefix_variants_fuse_while_variant_suffixes_and_ambiguous_sta
     names = {e.name for e in graph.entities.values()}
     assert "Alden Vane" in names and "Alden" not in names
     assert "Sora Dawn Bloom" in names and "Sora" not in names
-    assert {"Lyra", "Lyra Prime"} <= names
+    assert "Lyra" in names and "Lyra Prime" not in names
+    lyra = next(e for e in graph.entities.values() if e.name == "Lyra")
+    assert "Lyra Prime" in lyra.aliases
     assert {"Kaelen", "Kaelen Voss", "Kaelen Vance"} <= names
     alden = next(e for e in graph.entities.values() if e.name == "Alden Vane")
     assert "Alden" in alden.aliases

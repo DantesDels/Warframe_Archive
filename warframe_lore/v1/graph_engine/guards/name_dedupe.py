@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from ...scraper.semantic.models import canonical_key
 from ..models import Entity
+from .name_keys import has_variant_suffix, strip_variant_suffix
 
 
 def _dominance(
-    entity: Entity, priority: dict[str, int]
-) -> tuple[int, int, int, int, str]:
-    """Rank candidates: most documented first, declared type priority as tie-break."""
+    entity: Entity, priority: dict[str, int], suffixes: tuple[str, ...]
+) -> tuple[bool, int, int, int, int, str]:
+    """Rank candidates: base name over variant, most documented, declared priority."""
     return (
+        has_variant_suffix(entity.name, suffixes),
         -len(entity.facts),
         -len(entity.aliases),
         priority.get(entity.entity_type, len(priority)),
@@ -20,7 +22,10 @@ def _dominance(
 
 
 def _stripped_key(
-    name: str, articles: tuple[str, ...], titles: tuple[str, ...]
+    name: str,
+    articles: tuple[str, ...],
+    titles: tuple[str, ...],
+    suffixes: tuple[str, ...],
 ) -> str:
     key = canonical_key(name)
     for prefix_list in (articles, titles):
@@ -29,7 +34,7 @@ def _stripped_key(
             if key.startswith(pref) and len(key) > len(pref) + 2:
                 key = key[len(pref) :]
                 break
-    return key
+    return strip_variant_suffix(key, suffixes)
 
 
 def dedupe_cross_type(
@@ -38,6 +43,7 @@ def dedupe_cross_type(
     *,
     articles: tuple[str, ...] = (),
     titles: tuple[str, ...] = (),
+    variant_suffixes: tuple[str, ...] = (),
 ) -> tuple[list[Entity], dict[str, str]]:
     """Fuse entities sharing one canonical name into the most documented type."""
     priority = {name: index for index, name in enumerate(type_priority)}
@@ -45,7 +51,7 @@ def dedupe_cross_type(
     out: list[Entity] = []
     id_map: dict[str, str] = {}
     for ent in entities:
-        key = _stripped_key(ent.name, articles, titles)
+        key = _stripped_key(ent.name, articles, titles, variant_suffixes)
         if not key:
             out.append(ent)
             continue
@@ -54,7 +60,7 @@ def dedupe_cross_type(
         if len(group) == 1:
             out.extend(group)
             continue
-        group.sort(key=lambda e: _dominance(e, priority))
+        group.sort(key=lambda e: _dominance(e, priority, variant_suffixes))
         winner = group[0]
         aliases = list(winner.aliases)
         attrs = dict(winner.attributes)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,9 +14,12 @@ from .graph_engine.engine import GraphEngine
 from .graph_engine.graph import KnowledgeGraph
 from .graph_engine.json_store import JsonGraphStore
 from .modalities.archive_store import RawArchiveStore
+from .run_defaults import DEFAULT_BATCH_SIZE, DEFAULT_DEPTH_MODE
 from .synthesizer.grimoire.compiler import GrimoireCompiler
 from .synthesizer.synthesizer import ObsidianSynthesizer, SynthesisReport
 from .synthesizer.vault import ObsidianVaultExporter
+
+logger = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[int, int, int], None]
 StatusCallback = Callable[[str], None]
@@ -43,10 +47,10 @@ def run_synthesis(
     vault_dir: Path | None = None,
     archive: RawArchiveStore | None = None,
     universe_name: str = "",
-    batch_size: int = 8,
+    batch_size: int = DEFAULT_BATCH_SIZE,
     max_workers: int = 1,
     hybrid_prose: bool = True,
-    depth_mode: str = "fast_batch",
+    depth_mode: str = DEFAULT_DEPTH_MODE,
     narrator_persona: str = "",
     grimoire_path: Path | None = None,
     workspace: Any = None,
@@ -57,6 +61,13 @@ def run_synthesis(
 ) -> SynthesisRun:
     """Run GraphEngine, Vault synthesis, Grimoire compilation and truth arbitration."""
     root = Path(export_dir)
+    logger.info(
+        "Synthesis '%s': blueprint=%s batch_size=%d depth_mode=%s hybrid_prose=%s "
+        "content_filters=%s",
+        universe_name or root.parent.name, blueprint.name, batch_size, depth_mode,
+        hybrid_prose,
+        {key: len(vals) for key, vals in blueprint.content_filters.items()},
+    )
     store = (
         Path(store_dir) if store_dir is not None
         else root / "synthese_ia" / "graph_store"

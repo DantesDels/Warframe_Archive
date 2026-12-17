@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,9 @@ from .scraper.UI.workspace import WorkshopWorkspace
 from .scraper.use_cases.apply_result import apply_result
 from .scraper.use_cases.ports import ExecutionObserver
 from .scraper.use_cases.run_universe import run_universe
+from .stage1_refresh import resolve_refresh
+
+logger = logging.getLogger(__name__)
 
 
 class _NullObserver:
@@ -76,18 +80,16 @@ def prepare_universe_sources(
 
 
 def run_stage1_collection(
-    ws: WorkshopWorkspace,
-    uni: dict[str, Any],
-    work_dir: Path,
-    allowed_languages: tuple[str, ...],
-    max_pages_per_source: int,
-    max_depth: int,
-    client: Any,
+    ws: WorkshopWorkspace, uni: dict[str, Any], work_dir: Path,
+    allowed_languages: tuple[str, ...], max_pages_per_source: int,
+    max_depth: int, client: Any, *, refresh: bool = False,
+    filter_signature: str = "",
 ) -> tuple[Path, int]:
     """Execute Stage 1 multi-source collection and persist incremental manifests."""
     uid = str(uni["id"])
     inc_path = work_dir / "incremental_state.json"
     state = read_json(inc_path, {})
+    refresh = resolve_refresh(work_dir, state, filter_signature, force=refresh)
     snap = SimpleNamespace(
         universes={uid: dict(uni)},
         sources_by_uid={uid: [dict(s) for s in ws.sources_for(uid)]},
@@ -107,13 +109,17 @@ def run_stage1_collection(
     limits = {
         "max_pages_per_source": max_pages_per_source,
         "max_depth": max_depth,
-        "incremental": True,
-        "use_cache": True,
+        "incremental": not refresh,
+        "use_cache": not refresh,
         "rag_coupling": True,
         "graph_enabled": False,
         "allowed_languages": allowed_languages,
         "github_manifest_path": str(work_dir / "github_manifest.json"),
     }
+    logger.info(
+        "Stage 1 collection: pages<=%s depth<=%s incremental=%s cache=%s refresh=%s",
+        max_pages_per_source, max_depth, not refresh, not refresh, refresh,
+    )
     entry = run_universe(ctx, uni, ["jsonl"], limits)
     write_json(inc_path, state)
     apply_result(ws, {"runs": [entry]})

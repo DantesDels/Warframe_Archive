@@ -19,6 +19,7 @@ from .blueprint import load_default_blueprint
 from .manifest_models import load_universe_manifest
 from .manifest_runner import run_universe_manifest
 from .pipeline import UniversalPipelineRequest, run_universal_pipeline
+from .run_defaults import DEFAULT_BATCH_SIZE, DEFAULT_DEPTH_MODE
 from .scraper.adapters.outbound.llm.openai_compat import (
     LlmBudget,
     OpenAiCompatLlmAdapter,
@@ -41,7 +42,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--vault-dir", type=Path, default=None)
     p.add_argument("--mega-grimoire", type=Path, default=None)
     p.add_argument(
-        "--depth-mode", choices=("fast_batch", "deep_rag"), default="fast_batch"
+        "--depth-mode", choices=("fast_batch", "deep_rag"), default=DEFAULT_DEPTH_MODE
     )
     p.add_argument("--narrator-persona", default="")
     p.add_argument("--endpoint", default="http://127.0.0.1:8080/v1")
@@ -49,8 +50,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--api-key", default="")
     p.add_argument("--max-calls", type=int, default=0)
     p.add_argument("--max-tokens", type=int, default=0)
-    p.add_argument("--batch-size", type=int, default=4)
+    p.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     p.add_argument("--deterministic-prose", action="store_true")
+    p.add_argument(
+        "--refresh", action="store_true",
+        help="Force a clean Stage 1 recollection (clear cache/incremental state).",
+    )
     return p
 
 
@@ -65,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
             work_dir=args.work_dir, export_dir=args.export_dir,
             llm_endpoint=args.endpoint, llm_model=args.model, llm_api_key=args.api_key,
             llm_max_calls=args.max_calls, llm_max_tokens=args.max_tokens,
-            batch_size=args.batch_size,
+            batch_size=args.batch_size, refresh=args.refresh,
         )
         print(
             f"Graphe : {len(out.graph.entities)} entités, {len(out.graph.relations)} "
@@ -86,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
                 mega_grimoire_path=args.mega_grimoire, llm_endpoint=args.endpoint,
                 llm_model=args.model, llm_api_key=args.api_key,
                 llm_max_calls=args.max_calls, llm_max_tokens=args.max_tokens,
+                refresh=args.refresh,
             )
         )
         g, r = res.graph, res.synthesis

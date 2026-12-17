@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .run_defaults import DEFAULT_CRAWL_DEPTH, DEFAULT_MAX_PAGES_PER_SOURCE
 from .scraper.json_collection.config_parser import parse_config_text
 
 
@@ -20,8 +21,8 @@ class ManifestSourceSpec:
     ref: str = "main"
     pattern: str = "*.json"
     modalities: list[str] = field(default_factory=list)
-    crawl_depth: int = 2
-    max_pages: int = 150
+    crawl_depth: int = DEFAULT_CRAWL_DEPTH
+    max_pages: int = DEFAULT_MAX_PAGES_PER_SOURCE
     dict_lookup: dict[str, str] = field(default_factory=dict)
     priority_categories: list[str] = field(default_factory=list)
     priority_paths: list[str] = field(default_factory=list)
@@ -84,8 +85,8 @@ def manifest_from_dict(
                 ref=str(item.get("ref") or "main").strip(),
                 pattern=str(item.get("pattern") or "*.json").strip(),
                 modalities=mod_list,
-                crawl_depth=int(item.get("crawl_depth", 2) or 2),
-                max_pages=int(item.get("max_pages", 150) or 150),
+                crawl_depth=int(item.get("crawl_depth") or DEFAULT_CRAWL_DEPTH),
+                max_pages=int(item.get("max_pages") or DEFAULT_MAX_PAGES_PER_SOURCE),
                 dict_lookup=d_map,
                 priority_categories=_str_list(item.get("priority_categories")),
                 priority_paths=_str_list(item.get("priority_paths")),

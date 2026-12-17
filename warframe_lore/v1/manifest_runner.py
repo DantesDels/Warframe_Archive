@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from .graph_engine.graph import KnowledgeGraph
 from .manifest_models import UniverseManifest
 from .manifest_sources import collect_web_sources, ingest_structured_sources
 from .modalities.archive_store import RawArchiveStore
+from .run_defaults import DEFAULT_BATCH_SIZE
 from .scraper.adapters.outbound.llm.endpoint_probe import detect_parallel_slots
 from .scraper.adapters.outbound.llm.openai_compat import (
     LlmBudget,
@@ -19,6 +21,8 @@ from .scraper.adapters.outbound.llm.openai_compat import (
 from .scraper.ports.outbound.llm import LlmPort
 from .synthesis_runner import run_synthesis
 from .synthesizer.synthesizer import SynthesisReport
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -44,17 +48,25 @@ def run_universe_manifest(
     llm_api_key: str = "",
     llm_max_calls: int = 0,
     llm_max_tokens: int = 0,
-    batch_size: int = 12,
+    batch_size: int = DEFAULT_BATCH_SIZE,
     llm: LlmPort | None = None,
     http_client: Any = None,
+    refresh: bool = False,
 ) -> ManifestRunOutcome:
     """Execute modal collection, Pass A GraphEngine, Pass B Vault & GrimoireCompiler."""
     w_dir = work_dir or (Path.cwd() / "warframe_lore" / "v1" / "data")
     w_dir.mkdir(parents=True, exist_ok=True)
     blueprint = _resolve_manifest_blueprint(manifest)
-    run_dir = export_dir or collect_web_sources(manifest, w_dir, http_client)
+    logger.info(
+        "Manifest run '%s': blueprint=%s sources=%d depth_mode=%s refresh=%s",
+        manifest.universe_name, blueprint.name, len(manifest.sources),
+        manifest.output.depth_mode, refresh,
+    )
+    run_dir = export_dir or collect_web_sources(
+        manifest, w_dir, http_client, blueprint=blueprint, refresh=refresh
+    )
     archive = RawArchiveStore.load_or_build(run_dir, blueprint=blueprint)
-    ingest_structured_sources(manifest, archive, w_dir)
+    ingest_structured_sources(manifest, archive, w_dir, blueprint=blueprint)
     archive.save()
 
     store_dir = run_dir / "synthese_ia" / "graph_store"

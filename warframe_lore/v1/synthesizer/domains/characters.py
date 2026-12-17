@@ -6,7 +6,7 @@ from ...blueprint import Blueprint
 from ...graph_engine.graph import KnowledgeGraph
 from ...graph_engine.models import Entity, Relation
 from ..citations import sources_callout
-from ..mermaid import entity_mermaid
+from ..mermaid import entity_mermaid, resolved_neighbors
 from .llm_writer import NARRATIVE_TOKEN
 
 
@@ -44,7 +44,7 @@ def render_character_note(
         "| Entité | Qui est-ce par rapport à ce personnage | Évolution | Arcs |",
         "|---|---|---|---|",
     ]
-    relations = graph.neighbors(entity_id)
+    relations = resolved_neighbors(graph, entity_id)
     for rel in relations:
         lines.append(_who_row(graph, ch, rel, blueprint))
     lines += ["", "```mermaid", entity_mermaid(graph, entity_id, blueprint), "```", ""]
@@ -57,7 +57,7 @@ def render_character_note(
 
 def _evolutions(graph: KnowledgeGraph, ch: Entity) -> str:
     ev = [
-        r.dynamic_or_evolution for r in graph.neighbors(ch.id)
+        r.dynamic_or_evolution for r in resolved_neighbors(graph, ch.id)
         if r.dynamic_or_evolution
     ]
     return " ; ".join(dict.fromkeys(ev)) or "Évolution retracée dans les faits."
@@ -71,7 +71,7 @@ def _action_lines(graph: KnowledgeGraph, ch: Entity) -> list[str]:
         for item in items:
             if str(item).strip():
                 out.append(f"- **[{label}]** {item}")
-    for rel in graph.neighbors(ch.id):
+    for rel in resolved_neighbors(graph, ch.id):
         oid = (
             rel.target_id_entity
             if rel.source_id_entity == ch.id
@@ -88,10 +88,13 @@ def _who_row(
 ) -> str:
     outgoing = rel.source_id_entity == ch.id
     other_id = rel.target_id_entity if outgoing else rel.source_id_entity
-    other = graph.entities.get(other_id)
-    other_name = other.name if other else other_id
+    other = graph.entities[other_id]
     label = blueprint.relation_label(rel.relation_type)
-    role = f"{ch.name} {label}" if outgoing else f"{label} {ch.name}"
+    role = (
+        f"{ch.name} {label} {other.name}"
+        if outgoing
+        else f"{other.name} {label} {ch.name}"
+    )
     evol = rel.dynamic_or_evolution or "—"
     arc = rel.arc_or_context or "—"
-    return f"| [[{other_name}]] | {role} | {evol} | {arc} |"
+    return f"| [[{other.name}]] | {role} | {evol} | {arc} |"

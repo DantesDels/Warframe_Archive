@@ -40,6 +40,49 @@ _TABLE_MARKUP_RE = re.compile(r"^\s*(?:\{\||\|\}|\|-|!).*$", re.MULTILINE)
 _RAW_PIPE_KV_RE = re.compile(r"^\s*\|\s*[A-Za-z0-9_ -]{1,36}\s*=.*$", re.MULTILINE)
 _WIKI_LINK_RE = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]")
 _EXT_LINK_RE = re.compile(r"\[(https?://[^\s\]]+)(?:\s+([^\]]+))?\]")
+_BROKEN_LINK_TAIL_RE = re.compile(
+    r"(?:^|(?<=\s))[^\[\]\n|]{0,60}\|([^\[\]\n|]{1,80})\]\]"
+)
+_NON_NARRATIVE_SECTION_RE = re.compile(
+    r"(?im)^(?:#{2,4}\s+|={2,4}\s*)"
+    r"(?:patch\s+history|update\s+history|release\s+history|bugs|known\s+bugs"
+    r"|known\s+issues|offerings|vendor\s+offerings|acquisition|drop\s+locations?"
+    r"|drop\s+tables?|manufacturing|crafting|build\s+requirements|gallery|media"
+    r"|videos|see\s+also|external\s+links|references|stats|statistics"
+    r"|characteristics|cosmetics|skins|trivia)\s*=*\s*$"
+)
+_ANY_SECTION_RE = re.compile(r"(?m)^(?:#{2,4}\s+|={2,4}\s*)\S")
+
+
+def strip_non_narrative_sections(text: str) -> str:
+    """Drop gameplay/stat/bugs/offerings/patch-history sections from archived text."""
+    if not text:
+        return ""
+    lines = text.splitlines()
+    out: list[str] = []
+    skipping = False
+    for line in lines:
+        if _NON_NARRATIVE_SECTION_RE.match(line.strip()):
+            skipping = True
+            continue
+        if skipping and _ANY_SECTION_RE.match(line.strip()):
+            skipping = False
+        if not skipping:
+            out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def _strip_orphan_brackets(text: str, *, preserve_wikilinks: bool) -> str:
+    if not preserve_wikilinks:
+        cleaned = _BROKEN_LINK_TAIL_RE.sub(r"\1", text)
+        return cleaned.replace("[[", "").replace("]]", "")
+    # Keep balanced [[...]] tokens while dropping unmatched orphan brackets.
+    parts = re.split(r"(\[\[[^\[\]\n]+\]\])", text)
+    return "".join(
+        part if part.startswith("[[") and part.endswith("]]")
+        else part.replace("[[", "").replace("]]", "")
+        for part in parts
+    )
 
 
 def sanitize_wikitext(text: str, *, preserve_wikilinks: bool = False) -> str:
@@ -68,6 +111,7 @@ def sanitize_wikitext(text: str, *, preserve_wikilinks: bool = False) -> str:
         cleaned = _WIKI_LINK_RE.sub(
             lambda m: (m.group(2) or m.group(1)).strip(), cleaned
         )
+    cleaned = _strip_orphan_brackets(cleaned, preserve_wikilinks=preserve_wikilinks)
     cleaned = _EXT_LINK_RE.sub(lambda m: (m.group(2) or "").strip(), cleaned)
     cleaned = cleaned.replace("'''", "").replace("''", "")
     lines = [ln.rstrip() for ln in cleaned.splitlines()]

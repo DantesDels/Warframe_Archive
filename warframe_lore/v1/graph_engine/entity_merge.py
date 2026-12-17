@@ -3,47 +3,60 @@
 from __future__ import annotations
 
 from ..scraper.semantic.models import canonical_key, normalize_mixed_script
-from .guards.name_keys import entity_keys, name_subsumed, primary_keys
-from .models import Entity, Fact
+from .guards.name_keys import (
+    ambiguous_character_prefixes,
+    character_prefix_subsumed,
+    entity_keys,
+    name_subsumed,
+    primary_keys,
+)
+from .models import Entity
 
 __all__ = ["cluster_entities", "entity_keys"]
 
 
 def _same_referent(
-    group: list[Entity],
-    candidate: Entity,
-    articles: tuple[str, ...],
-    titles: tuple[str, ...],
+    group: list[Entity], candidate: Entity, articles: tuple[str, ...],
+    titles: tuple[str, ...], variant_suffixes: tuple[str, ...],
+    ambiguous_prefixes: set[str],
 ) -> bool:
     if group[0].entity_type != candidate.entity_type:
         return False
-    cand_primary = primary_keys(candidate, articles, titles)
+    cand_p = primary_keys(candidate, articles, titles)
     cand_all = entity_keys(candidate, articles, titles)
+    is_char = candidate.entity_type == "character"
     for member in group:
-        member_primary = primary_keys(member, articles, titles)
-        if (cand_primary & entity_keys(member, articles, titles)) or (
-            member_primary & cand_all
-        ):
+        mem_p = primary_keys(member, articles, titles)
+        if (cand_p & entity_keys(member, articles, titles)) or (mem_p & cand_all):
             return True
-        if name_subsumed(cand_primary, member_primary) or name_subsumed(
-            member_primary, cand_primary
+        if name_subsumed(cand_p, mem_p) or name_subsumed(mem_p, cand_p):
+            return True
+        if is_char and (
+            character_prefix_subsumed(
+                cand_p, mem_p, variant_suffixes, ambiguous_prefixes
+            )
+            or character_prefix_subsumed(
+                mem_p, cand_p, variant_suffixes, ambiguous_prefixes
+            )
         ):
             return True
     return False
 
 
 def _merge_group(group: list[Entity]) -> Entity:
+    is_char = group[0].entity_type == "character"
     group.sort(
         key=lambda e: (
             normalize_mixed_script(e.name) != e.name,
-            -len(e.facts),
-            -len(e.name),
+            0 if (is_char and 2 <= len(e.name.split()) <= 4) else 1,
+            -len(e.facts), -len(e.name),
         )
     )
     lead = group[0]
     lead_name = normalize_mixed_script(lead.name)
-    aliases: list[str] = []
-    seen = {canonical_key(lead_name)}
+    aliases, seen = [], {canonical_key(lead_name)}
+    attributes: dict[str, object] = {}
+    facts, fact_keys = [], set()
     for entity in group:
         for raw_surface in [entity.name, *entity.aliases]:
             surface = normalize_mixed_script(raw_surface)
@@ -51,10 +64,6 @@ def _merge_group(group: list[Entity]) -> Entity:
             if key and key not in seen:
                 seen.add(key)
                 aliases.append(surface)
-    attributes: dict[str, object] = {}
-    facts: list[Fact] = []
-    fact_keys: set[tuple[str, str]] = set()
-    for entity in group:
         _merge_attributes(attributes, entity.attributes)
         for fact in entity.facts:
             fk = (canonical_key(fact.statement), fact.source_id)
@@ -80,14 +89,17 @@ def cluster_entities(
     *,
     articles: tuple[str, ...] = (),
     titles: tuple[str, ...] = (),
+    variant_suffixes: tuple[str, ...] = (),
 ) -> tuple[list[Entity], dict[str, str]]:
     """Cluster aliased entities without false shared-role transitive snowballs."""
+    ambig = ambiguous_character_prefixes(entities, articles, titles, variant_suffixes)
     clusters: list[list[Entity]] = []
     for entity in entities:
         matched = [
-            i
-            for i, grp in enumerate(clusters)
-            if grp and _same_referent(grp, entity, articles, titles)
+            i for i, grp in enumerate(clusters)
+            if grp and _same_referent(
+                grp, entity, articles, titles, variant_suffixes, ambig
+            )
         ]
         if not matched:
             clusters.append([entity])
@@ -97,8 +109,7 @@ def cluster_entities(
         for other in matched[1:]:
             clusters[target].extend(clusters[other])
             clusters[other] = []
-    merged: list[Entity] = []
-    id_map: dict[str, str] = {}
+    merged, id_map = [], {}
     for group in clusters:
         if group:
             winner = _merge_group(group)

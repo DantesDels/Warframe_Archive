@@ -6,19 +6,18 @@ from typing import Any
 
 from ..blueprint import Blueprint
 from ..graph_engine.graph import Community, KnowledgeGraph
-from ..scraper.semantic.models import canonical_key
+from ..graph_engine.triage.record_validators import clean_plain_label
 from .citations import sources_callout
 
 
 def _chapter_title(
-    label: str, graph: KnowledgeGraph, sections: dict[str, Any]
+    label: str, _graph: KnowledgeGraph, sections: dict[str, Any]
 ) -> str:
-    """Disambiguate an arc title that shadows an entity chapter title."""
-    key = canonical_key(label)
-    entity_keys = {canonical_key(e.name) for e in graph.entities.values()}
-    if not key or key not in entity_keys:
-        return label
-    return f"{label} ({sections.get('arc_suffix', 'Arc')})"
+    """Render a consistent harmonized arc title carrying the ``(Arc)`` suffix."""
+    base = clean_plain_label(label) or label.strip()
+    suffix = str(sections.get("arc_suffix") or "Arc").strip()
+    tag = f"({suffix})"
+    return base if base.casefold().endswith(tag.casefold()) else f"{base} {tag}"
 
 
 def community_payload(

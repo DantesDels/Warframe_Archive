@@ -172,7 +172,7 @@ class DesktopWindowTests(unittest.TestCase):
     def test_header_badge_and_ready_status(self):
         app = self._make_app()
         count = len(app.workspace.universes())
-        self.assertIn(f"{count} Univers", app.header.meta.text())
+        self.assertIn(f"{count} en base", app.header.meta.text())
         self.assertEqual(app.status_bar.currentMessage(), "Statut : Prêt")
         app.close()
         app.deleteLater()

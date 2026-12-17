@@ -49,18 +49,25 @@ def _json_plan(path: str, payload: dict[str, Any]) -> NotePlan:
 
 
 def dedupe_note_plans(plans: list[NotePlan]) -> list[NotePlan]:
-    """Keep the first note of each named entity: one entity, one book chapter."""
-    seen: set[str] = set()
+    """Keep the first note per entity name and ensure unique frontmatter IDs."""
+    seen_names: set[str] = set()
+    seen_ids: set[str] = set()
     out: list[NotePlan] = []
     for plan in plans:
-        if not plan.self_name:
-            out.append(plan)
-            continue
-        key = canonical_key(plan.self_name)
-        if key and key in seen:
-            continue
-        if key:
-            seen.add(key)
+        if plan.self_name:
+            key = canonical_key(plan.self_name)
+            if key and key in seen_names:
+                continue
+            if key:
+                seen_names.add(key)
+        raw_id = str(plan.fields.get("id") or "")
+        if raw_id:
+            unique_id, idx = raw_id, 2
+            while unique_id in seen_ids:
+                unique_id, idx = f"{raw_id}-{idx}", idx + 1
+            if unique_id != raw_id:
+                plan.fields = {**plan.fields, "id": unique_id}
+            seen_ids.add(unique_id)
         out.append(plan)
     return out
 
@@ -88,13 +95,17 @@ def build_plans(graph: KnowledgeGraph, blueprint: Blueprint) -> list[NotePlan]:
                 referenced_sources=refs_for_chunks(graph, cids),
             )
         )
+    entity_name_keys = {canonical_key(e.name) for e in graph.entities.values()}
     for comm in graph.analysis.communities if graph.analysis else []:
         if comm.id not in c_paths:
             continue
         n_path, c_path = c_paths[comm.id]
         pay = community_payload(graph, comm, blueprint, c_path)
+        arc_aliases = (
+            [] if canonical_key(comm.label) in entity_name_keys else [comm.label]
+        )
         flds = {
-            "id": f"community-{comm.id}", "type": "arc", "aliases": [comm.label],
+            "id": f"community-{comm.id}", "type": "arc", "aliases": arc_aliases,
             "tags": ["arc"], "sources_count": len(pay["sources"]),
         }
         c_body = render_community_note(graph, comm, blueprint, c_path)

@@ -74,7 +74,20 @@ DEFAULT_BLUEPRINT_RAW = {
             "archimedean", "archimedian", "house", "maison", "order of",
             "clan", "sister", "brother", "saint",
         ],
+        "variant_suffixes": [
+            "prime", "deluxe", "alpha", "beta", "gamma", "omega", "mark",
+            "mk", "ii", "iii", "iv", "v", "plus", "zero", "neo", "proto",
+            "corrupted", "variant", "edition",
+        ],
     },
+    "invalid_roles": [
+        "player", "players", "joueur", "joueurs", "playable",
+        "playable class", "playable character", "character", "characters",
+        "personnage", "personnages", "npc", "boss", "mini-boss", "enemy",
+        "enemies", "unit", "units", "weapon", "item", "class", "archetype",
+        "avatar", "exosuit", "battlesuit", "suit", "mech", "faction",
+        "concept", "event",
+    ],
     "alias_guard": {
         "doc_frequency_factor": 3,
         "doc_frequency_floor": 3,
@@ -147,6 +160,8 @@ DEFAULT_BLUEPRINT_RAW = {
         "stat_markers": [
             "damage per second", "dps", "base damage", "critical chance",
             "status chance", "patch history", "polarity", "drop table",
+            "offerings", "vendor offerings", "known bugs",
+            "build requirements",
             "accuracy", "recoil", "noise level", "zoom", "disposition",
             "mastery rank",
         ],
@@ -204,15 +219,16 @@ DEFAULT_BLUEPRINT_RAW = {
             "exclude_categories": [
                 "weapons", "armor", "equipment", "cosmetics", "mods",
                 "upgrades", "items", "consumables", "gear", "resources",
-                "vehicles", "ships", "playable classes", "mechanics",
-                "status effects", "abilities",
+                "vehicles", "ships", "playable classes", "playable class",
+                "archetypes", "avatars", "exosuits", "battlesuits", "bosses",
+                "enemies", "units", "mechanics", "status effects", "abilities",
             ],
             "exclude_name_patterns": [
                 r"\b(?:MK-?\d+|Mark\s+[IVX\d]+)\b",
                 r"\b(?:Lame|Blade|Armure|Armor|Rifle|Shotgun|Pistol|Launcher"
                 r"|Sword|Dagger|Bow|Cannon|Blueprint|Chassis|Systems|Skin"
                 r"|Helmet|Mod|Relic|Turret|Bundle|Pack|Collection|Accessories"
-                r"|Cosmetic|Deluxe|Heirloom)\b",
+                r"|Cosmetic|Deluxe|Heirloom|Exosuit|Battlesuit)\b",
             ],
             "exclude_summary_patterns": [
                 r"\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des"
@@ -220,8 +236,10 @@ DEFAULT_BLUEPRINT_RAW = {
                 r"(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:weapon|rifle|shotgun|pistol"
                 r"|sword|blade|dagger|armor|equipment|cosmetic|skin|helmet"
                 r"|item|consumable|gear|resource|vehicle|spaceship|mechanic"
-                r"|status\s+effect|arme|fusil|épée|lame|armure|équipement"
-                r"|cosmétique|objet|ressource|véhicule|vaisseau|mécanique)\b",
+                r"|status\s+effect|playable\s+class|exosuit|battlesuit|avatar"
+                r"|enemy\s+unit|boss\s+unit|arme|fusil|épée|lame|armure"
+                r"|équipement|cosmétique|objet|ressource|véhicule|vaisseau"
+                r"|mécanique|classe\s+jouable)\b",
             ],
             "reclassify_excluded_to": "concept",
         },
@@ -234,21 +252,23 @@ DEFAULT_BLUEPRINT_RAW = {
             "exclude_categories": [
                 "weapons", "armor", "equipment", "items", "cosmetics",
                 "vehicles", "ships", "spacecraft", "units", "enemy units",
+                "bosses", "boss", "mini-boss", "creatures",
                 "mechanics", "status effects",
             ],
             "exclude_name_patterns": [
                 r"\b(?:Dropship|Spacecraft|Starship|Cruiser|Frigate|Shuttle"
                 r"|Fighter|Tank|Turret|Drone|Rifle|Shotgun|Pistol|Sword|Armor"
                 r"|Blueprint|Skin|Collection|Accessories|Cosmetic|Deluxe"
-                r"|Heirloom)\b",
+                r"|Heirloom|Golem|Boss)\b",
             ],
             "exclude_summary_patterns": [
                 r"\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+"
                 r"(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:spaceship|starship|dropship"
                 r"|landing\s+craft|vessel|vehicle|aircraft|enemy\s+unit"
-                r"|combat\s+unit|heavy\s+unit|robotic\s+unit|weapon|item"
-                r"|mechanic|vaisseau|navette|véhicule|unité\s+ennemie"
-                r"|unité\s+de\s+combat|arme|objet|mécanique)\b",
+                r"|combat\s+unit|heavy\s+unit|robotic\s+unit|boss|mini-boss"
+                r"|creature|monster|weapon|item|mechanic|vaisseau|navette"
+                r"|véhicule|unité\s+ennemie|unité\s+de\s+combat|créature"
+                r"|arme|objet|mécanique)\b",
             ],
             "reclassify_excluded_to": "concept",
         },

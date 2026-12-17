@@ -7,7 +7,10 @@ from collections.abc import Collection
 from ...modalities.archive_store import RawArchiveEntry
 from ...modalities.dialogue_models import DialogueConversation
 from ...modalities.retriever import RawArchiveRetriever
-from ...scraper.collect.wikitext.sanitize import sanitize_wikitext
+from ...scraper.collect.wikitext.sanitize import (
+    sanitize_wikitext,
+    strip_non_narrative_sections,
+)
 from ..manifest import content_hash
 from .dialogue_mermaid import DialogueMermaidRenderer
 
@@ -30,11 +33,14 @@ def render_enrichment_blocks(
         modalities=("primary_archive",),
         top_k=max_archives,
         referenced_sources=referenced_sources,
+        require_subject_match=True,
     )
     if primaries:
-        sections.extend(["## Archives primaires & Codex (verbatim)", ""])
-        for entry in primaries:
-            sections.extend([_format_callout("cite", entry), ""])
+        blocks = [b for e in primaries if (b := _format_callout("cite", e))]
+        if blocks:
+            sections.extend(["## Archives primaires & Codex (verbatim)", ""])
+            for block in blocks:
+                sections.extend([block, ""])
 
     medias = retriever.retrieve_entries(
         canonical,
@@ -109,9 +115,11 @@ def plan_digest_and_match(
 def _format_callout(
     kind: str, entry: RawArchiveEntry, *, max_chars: int = 4_000
 ) -> str:
+    clean_body = strip_non_narrative_sections(sanitize_wikitext(entry.text)).strip()
+    if not clean_body:
+        return ""
     src = f" ({entry.url})" if entry.url else ""
     lines = [f"> [!{kind}]- {entry.title}{src}"]
-    clean_body = sanitize_wikitext(entry.text).strip()
     snippet = clean_body[:max_chars]
     lines.extend(f"> {ln}" if ln.strip() else ">" for ln in snippet.splitlines())
     if len(clean_body) > max_chars:

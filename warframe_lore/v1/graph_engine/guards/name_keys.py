@@ -62,3 +62,55 @@ def name_subsumed(short_keys: set[str], long_keys: set[str]) -> bool:
         for long in long_keys
         if short != long
     )
+
+
+def _is_variant_tail(tail: str, variant_suffixes: frozenset[str]) -> bool:
+    tokens = tail.split()
+    if not tokens:
+        return True
+    if any(any(ch.isdigit() for ch in tok) for tok in tokens):
+        return True
+    return tokens[0] in variant_suffixes or tokens[-1] in variant_suffixes
+
+
+def ambiguous_character_prefixes(
+    entities: list[Entity],
+    articles: tuple[str, ...],
+    titles: tuple[str, ...],
+    variant_suffixes: tuple[str, ...],
+) -> set[str]:
+    """Return single-word character prefixes claimed by 2+ distinct full names."""
+    suffixes = frozenset(s.lower() for s in variant_suffixes)
+    owners: dict[str, set[str]] = {}
+    for ent in entities:
+        if ent.entity_type != "character":
+            continue
+        for key in primary_keys(ent, articles, titles):
+            parts = key.split()
+            if len(parts) < 2 or len(parts[0]) < 4:
+                continue
+            if _is_variant_tail(" ".join(parts[1:]), suffixes):
+                continue
+            owners.setdefault(parts[0], set()).add(key)
+    return {pref for pref, fulls in owners.items() if len(fulls) > 1}
+
+
+def character_prefix_subsumed(
+    short_keys: set[str],
+    long_keys: set[str],
+    variant_suffixes: tuple[str, ...],
+    ambiguous_prefixes: set[str],
+) -> bool:
+    """True when a unique single-word given name prefixes a full character name."""
+    suffixes = frozenset(s.lower() for s in variant_suffixes)
+    for short in short_keys:
+        if " " in short or len(short) < 4 or short in ambiguous_prefixes:
+            continue
+        prefix = f"{short} "
+        for long in long_keys:
+            if not long.startswith(prefix):
+                continue
+            tail = long[len(prefix) :].strip()
+            if tail and not _is_variant_tail(tail, suffixes):
+                return True
+    return False

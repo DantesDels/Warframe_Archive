@@ -3,26 +3,52 @@
 from __future__ import annotations
 
 from ...blueprint import Blueprint
-from ...scraper.semantic.models import canonical_key, normalize_mixed_script
+from ...scraper.semantic.models import canonical_key
 from ..models import Entity, Fact
 from ..triage.record_validators import (
     RESERVED_ARC_LABELS,
     RESERVED_ATTR_KEYS,
     clean_arc_or_era_label,
     clean_fact_statement,
+    clean_plain_label,
 )
 from .alias_rules import is_valid_alias
 from .type_guards import apply_type_guards
+
+
+def _clean_attr_value(
+    key: str, raw: object, invalid_roles: frozenset[str]
+) -> object:
+    if isinstance(raw, list):
+        items = [c for x in raw if (c := clean_plain_label(str(x)))]
+        return items
+    text = str(raw)
+    if key in {"era", "arc", "date"}:
+        return clean_arc_or_era_label(text)
+    if key in {"summary", "definition"}:
+        return clean_fact_statement(text)
+    cleaned = clean_plain_label(text)
+    if key == "role" and (
+        canonical_key(cleaned) in invalid_roles
+        or cleaned.casefold() in invalid_roles
+    ):
+        return ""
+    return cleaned
 
 
 def sanitize_cached_entity(
     ent: Entity, blueprint: Blueprint | None
 ) -> Entity | None:
     """Clean one raw entity, apply typing guards and exclusions, or drop it."""
-    name = normalize_mixed_script(ent.name)
+    name = clean_plain_label(ent.name)
     ckey = canonical_key(name)
     etype = ent.entity_type
+    invalid_roles = RESERVED_ARC_LABELS | (
+        blueprint.invalid_roles if blueprint else frozenset()
+    )
     if not ckey or name.startswith(";") or ckey in RESERVED_ARC_LABELS:
+        return None
+    if etype == "character" and ckey in invalid_roles:
         return None
     if etype == "arc" and not clean_arc_or_era_label(name):
         return None
@@ -36,12 +62,9 @@ def sanitize_cached_entity(
         kl = k.lower()
         if kl in RESERVED_ATTR_KEYS or v in (None, "", []):
             continue
-        if kl in {"era", "arc", "date"}:
-            v = clean_arc_or_era_label(str(v))
-        elif kl in {"summary", "definition"}:
-            v = clean_fact_statement(str(v))
-        if v not in (None, "", []):
-            attrs[k] = v
+        cleaned_v = _clean_attr_value(kl, v, invalid_roles)
+        if cleaned_v not in (None, "", []):
+            attrs[k] = cleaned_v
     cat = str(attrs.get("category") or ent.attributes.get("category") or "")
     probe = str(attrs.get("summary") or (facts[0].statement if facts else ""))
     etype = apply_type_guards(name, etype, probe, blueprint)
@@ -58,6 +81,6 @@ def sanitize_cached_entity(
     aliases = [
         s
         for a in ent.aliases
-        if is_valid_alias(s := normalize_mixed_script(a), ckey, blueprint)
+        if is_valid_alias(s := clean_plain_label(a), ckey, blueprint)
     ]
     return Entity(ent.id, name, etype, aliases=aliases, attributes=attrs, facts=facts)

@@ -45,7 +45,7 @@ class AtelierApp(QMainWindow):
         self._thread: Any = None
         self._worker: Any = None
         self._graphql_handle: Any = None
-        self.setWindowTitle("Atelier v1 — Univers")
+        self.setWindowTitle("Atelier v1")
         self.setMinimumSize(960, 620)
         from .dialogs.responsive import fit_to_screen
 

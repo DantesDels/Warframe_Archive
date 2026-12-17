@@ -124,6 +124,17 @@ def looks_like_attr_pairs(text: str) -> bool:
     return bool(stripped and "=" in stripped and _KV_CHAIN_RE.match(stripped))
 
 
+def clean_plain_label(raw: str) -> str:
+    """Strip wikilinks, stray brackets and HTML markup from names, aliases or roles."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    cleaned = sanitize_wikitext(normalize_mixed_script(text), preserve_wikilinks=False)
+    cleaned = re.sub(r"[\[\]<>]", "", cleaned)
+    cleaned = " ".join(cleaned.split()).strip(" ,;|")
+    return "" if not cleaned or _NON_WORD_ONLY_RE.match(cleaned) else cleaned
+
+
 def clean_fact_statement(raw: str) -> str:
     """Sanitize a fact/summary statement and reject leaked metadata or empty stubs."""
     if not raw:

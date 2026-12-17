@@ -135,9 +135,9 @@ class ExecutionWorker(QObject):
         if cancelled:
             res["cancelled"] = True
         merge_result_in_worker(self.snapshot, res, on_status=self.emit_progress)
-        self.progress.emit(100, "Annulé" if cancelled else "Terminé")
-        evt, out = (
-            ("run_cancelled", "cancelled") if cancelled else ("run_finished", "ok")
-        )
+        pct = min(self._max_progress, 99) if cancelled else 100
+        self.progress.emit(pct, "Annulé" if cancelled else "Terminé")
+        out = "cancelled" if cancelled else "ok"
+        evt = "run_cancelled" if cancelled else "run_finished"
         self.events.emit(evt, runs=len(runs), outcome=out)
         return res

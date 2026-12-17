@@ -308,6 +308,59 @@ name_normalization:
     - "sister"
     - "brother"
     - "saint"
+  variant_suffixes:
+    - "prime"
+    - "deluxe"
+    - "alpha"
+    - "beta"
+    - "gamma"
+    - "omega"
+    - "mark"
+    - "mk"
+    - "ii"
+    - "iii"
+    - "iv"
+    - "v"
+    - "plus"
+    - "zero"
+    - "neo"
+    - "proto"
+    - "corrupted"
+    - "variant"
+    - "edition"
+
+# Generic invalid role labels stripped from character/entity metadata.
+invalid_roles:
+  - "player"
+  - "players"
+  - "joueur"
+  - "joueurs"
+  - "playable"
+  - "playable class"
+  - "playable character"
+  - "character"
+  - "characters"
+  - "personnage"
+  - "personnages"
+  - "npc"
+  - "boss"
+  - "mini-boss"
+  - "enemy"
+  - "enemies"
+  - "unit"
+  - "units"
+  - "weapon"
+  - "item"
+  - "class"
+  - "archetype"
+  - "avatar"
+  - "exosuit"
+  - "battlesuit"
+  - "suit"
+  - "mech"
+  - "faction"
+  - "concept"
+  - "event"
 
 # Generic typing guards applied at extraction and consolidation.
 type_guards:
@@ -403,14 +456,22 @@ entity_types:
       - "vehicles"
       - "ships"
       - "playable classes"
+      - "playable class"
+      - "archetypes"
+      - "avatars"
+      - "exosuits"
+      - "battlesuits"
+      - "bosses"
+      - "enemies"
+      - "units"
       - "mechanics"
       - "status effects"
       - "abilities"
     exclude_name_patterns:
       - '\b(?:MK-?\d+|Mark\s+[IVX\d]+)\b'
-      - '\b(?:Lame|Blade|Armure|Armor|Rifle|Shotgun|Pistol|Launcher|Sword|Dagger|Bow|Cannon|Blueprint|Chassis|Systems|Skin|Helmet|Mod|Relic|Turret|Bundle|Pack|Collection|Accessories|Cosmetic|Deluxe|Heirloom)\b'
+      - '\b(?:Lame|Blade|Armure|Armor|Rifle|Shotgun|Pistol|Launcher|Sword|Dagger|Bow|Cannon|Blueprint|Chassis|Systems|Skin|Helmet|Mod|Relic|Turret|Bundle|Pack|Collection|Accessories|Cosmetic|Deluxe|Heirloom|Exosuit|Battlesuit)\b'
     exclude_summary_patterns:
-      - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des|variante\s+d[''’]|modified\s+|ancient\s+)\s*(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:weapon|rifle|shotgun|pistol|sword|blade|dagger|armor|equipment|cosmetic|skin|helmet|item|consumable|gear|resource|vehicle|spaceship|mechanic|status\s+effect|arme|fusil|épée|lame|armure|équipement|cosmétique|objet|ressource|véhicule|vaisseau|mécanique)\b'
+      - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des|variante\s+d[''’]|modified\s+|ancient\s+)\s*(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:weapon|rifle|shotgun|pistol|sword|blade|dagger|armor|equipment|cosmetic|skin|helmet|item|consumable|gear|resource|vehicle|spaceship|mechanic|status\s+effect|playable\s+class|exosuit|battlesuit|avatar|enemy\s+unit|boss\s+unit|arme|fusil|épée|lame|armure|équipement|cosmétique|objet|ressource|véhicule|vaisseau|mécanique|classe\s+jouable)\b'
     reclassify_excluded_to: "concept"
   faction:
     label: "Factions"
@@ -431,12 +492,16 @@ entity_types:
       - "spacecraft"
       - "units"
       - "enemy units"
+      - "bosses"
+      - "boss"
+      - "mini-boss"
+      - "creatures"
       - "mechanics"
       - "status effects"
     exclude_name_patterns:
-      - '\b(?:Dropship|Spacecraft|Starship|Cruiser|Frigate|Shuttle|Fighter|Tank|Turret|Drone|Rifle|Shotgun|Pistol|Sword|Armor|Blueprint|Skin|Collection|Accessories|Cosmetic|Deluxe|Heirloom)\b'
+      - '\b(?:Dropship|Spacecraft|Starship|Cruiser|Frigate|Shuttle|Fighter|Tank|Turret|Drone|Rifle|Shotgun|Pistol|Sword|Armor|Blueprint|Skin|Collection|Accessories|Cosmetic|Deluxe|Heirloom|Golem|Boss)\b'
     exclude_summary_patterns:
-      - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:spaceship|starship|dropship|landing\s+craft|vessel|vehicle|aircraft|enemy\s+unit|combat\s+unit|heavy\s+unit|robotic\s+unit|weapon|item|mechanic|vaisseau|navette|véhicule|unité\s+ennemie|unité\s+de\s+combat|arme|objet|mécanique)\b'
+      - '\b(?:is\s+a(?:n)?|are|est\s+un(?:e)?|sont\s+des)\s+(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:spaceship|starship|dropship|landing\s+craft|vessel|vehicle|aircraft|enemy\s+unit|combat\s+unit|heavy\s+unit|robotic\s+unit|boss|mini-boss|creature|monster|weapon|item|mechanic|vaisseau|navette|véhicule|unité\s+ennemie|unité\s+de\s+combat|créature|arme|objet|mécanique)\b'
     reclassify_excluded_to: "concept"
   polity:
     label: "Systèmes politiques"
@@ -621,6 +686,10 @@ content_filters:
     - "patch history"
     - "polarity"
     - "drop table"
+    - "offerings"
+    - "vendor offerings"
+    - "known bugs"
+    - "build requirements"
     - "accuracy"
     - "recoil"
     - "noise level"

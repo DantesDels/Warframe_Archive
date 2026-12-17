@@ -101,6 +101,8 @@ class Blueprint:
     alias_max_entity_owners: int = 1
     name_articles: tuple[str, ...] = ()
     name_titles: tuple[str, ...] = ()
+    name_variant_suffixes: tuple[str, ...] = ()
+    invalid_roles: frozenset[str] = field(default_factory=frozenset)
     entity_type_priority: tuple[str, ...] = ()
     type_guards: tuple[TypeGuard, ...] = ()
     content_filters: dict[str, tuple[str, ...]] = field(default_factory=dict)

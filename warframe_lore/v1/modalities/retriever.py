@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
+from ..graph_engine.triage.filters import is_noise_document
 from ..scraper.semantic.models import canonical_key
 from .archive_store import RawArchiveEntry, RawArchiveStore
 from .dialogue_models import DialogueConversation
@@ -36,6 +37,7 @@ class RawArchiveRetriever:
         top_k: int = 5,
         referenced_sources: Collection[str] | None = None,
         canonical_title_only: bool = False,
+        require_subject_match: bool = False,
     ) -> list[RawArchiveEntry]:
         """Return archives strictly linked by GraphEngine source_id or exact title.
 
@@ -58,11 +60,17 @@ class RawArchiveRetriever:
                     continue
                 scored.append((12.0 if base_t == primary else 8.0, idx))
                 continue
-            hit_refs = {entry.entry_id, entry.source_id, entry.url} & refs
-            by_ref = bool(refs and hit_refs)
+            doc_refs = {entry.entry_id, entry.url} - {""}
+            by_ref = bool(refs and (doc_refs & refs))
             by_title = title_matches(full_t, base_t, primary, strict_keys)
             if not (by_ref or by_title):
                 continue
+            if is_noise_document(entry.title, entry.url, entry.text, entry.category):
+                continue
+            if require_subject_match and by_ref and not by_title and primary:
+                body_key = canonical_key(entry.text[:6_000])
+                if not contains_exact_phrase(body_key, primary):
+                    continue
             t_bonus = 12.0 if base_t == primary else (8.0 if by_title else 0.0)
             m_bonus = 2.0 if entry.modality == "primary_archive" else 0.0
             scored.append(((10.0 if by_ref else 0.0) + t_bonus + m_bonus, idx))

@@ -26,7 +26,13 @@ def is_valid_alias(
     """Return True when ``surface`` is admissible as an alias of ``own_key``."""
     clean = surface.strip()
     key = canonical_key(clean)
-    if len(clean) < 3 or clean.startswith(";") or not key or key == own_key:
+    if (
+        len(clean) < 3
+        or clean.startswith(";")
+        or any(ch in clean for ch in "[]<>")
+        or not key
+        or key == own_key
+    ):
         return False
     stop = RESERVED_ARC_LABELS | (
         (blueprint.linker_stopwords | blueprint.alias_stopwords)

@@ -18,7 +18,12 @@ from PySide6.QtWidgets import (
 )
 
 from .runtime.elapsed_ticker import ElapsedTicker, format_elapsed
-from .runtime.execution_labels import ACTIVE_STATES, STATE_LABELS, STATUS_LABELS
+from .runtime.execution_labels import (
+    ACTIVE_STATES,
+    STATE_LABELS,
+    STATUS_LABELS,
+    terminal_metrics,
+)
 
 
 class ExecutionPanel(QFrame):
@@ -28,26 +33,21 @@ class ExecutionPanel(QFrame):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 6)
-        self.state = "idle"
-        self.detail = STATE_LABELS["idle"]
+        self.state, self.detail = "idle", STATE_LABELS["idle"]
         self.status_bar: Any = None
-        self.elapsed_seconds = 0
+        self.elapsed_seconds, self._last_progress = 0, 0
         self.step_label = QLabel(self.detail)
         self.step_label.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
         self.step_label.setMinimumWidth(0)
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 100)
-        self.progress.setFormat("%p %")
-        self.logs = QPlainTextEdit()
-        self.logs.setReadOnly(True)
+        self.progress = QProgressBar(minimum=0, maximum=100, format="%p %")
+        self.logs = QPlainTextEdit(readOnly=True, maximumBlockCount=2000)
         self.logs.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.logs.setMinimumSize(0, 80)
-        self.logs.setMaximumBlockCount(2000)
         self.logs.setPlaceholderText("Les journaux d'exécution apparaîtront ici.")
-        layout.addWidget(self.step_label)
-        layout.addWidget(self.progress)
+        for widget in (self.step_label, self.progress):
+            layout.addWidget(widget)
         layout.addLayout(self._build_controls())
         layout.addWidget(self.logs, 1)
         self.ticker = ElapsedTicker(self)
@@ -56,8 +56,7 @@ class ExecutionPanel(QFrame):
         self.set_state("idle")
 
     def _build_controls(self) -> QHBoxLayout:
-        self.pause_btn = QPushButton("Pause")
-        self.resume_btn = QPushButton("Reprendre")
+        self.pause_btn, self.resume_btn = QPushButton("Pause"), QPushButton("Reprendre")
         self.cancel_btn = QPushButton("Annuler")
         self.elapsed_label = QLabel("Temps écoulé : 00:00")
         controls = QHBoxLayout()
@@ -80,9 +79,11 @@ class ExecutionPanel(QFrame):
                 self.ticker.start()
         else:
             self.ticker.stop()
-            self.elapsed_seconds = 0
             self.progress.setRange(0, 100)
-            self.progress.setValue(0 if state == "idle" else 100)
+            self._last_progress, self.elapsed_seconds = terminal_metrics(
+                state, self._last_progress, self.elapsed_seconds
+            )
+            self.progress.setValue(self._last_progress)
         self._render()
         self.pause_btn.setEnabled(state in {"starting", "running"})
         self.resume_btn.setEnabled(state == "paused")
@@ -91,6 +92,8 @@ class ExecutionPanel(QFrame):
     def reset(self) -> None:
         """Begin a new run from a clean state."""
         self.logs.clear()
+        self.elapsed_seconds, self._last_progress = 0, 0
+        self.progress.setValue(0)
         self.set_state("starting")
 
     def set_progress(self, percent: int, step: str) -> None:
@@ -100,6 +103,7 @@ class ExecutionPanel(QFrame):
         self.detail = step
         self.progress.setRange(0, 0 if percent < 0 else 100)
         if percent >= 0:
+            self._last_progress = percent
             self.progress.setValue(percent)
         self._render()
 

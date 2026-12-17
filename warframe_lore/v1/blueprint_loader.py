@@ -109,6 +109,8 @@ def blueprint_from_dict(raw: dict[str, Any]) -> Blueprint:
         ),
         name_articles=str_tuple(norm.get("articles")),
         name_titles=str_tuple(norm.get("title_prefixes")),
+        name_variant_suffixes=str_tuple(norm.get("variant_suffixes")),
+        invalid_roles=frozenset(str_tuple(raw.get("invalid_roles"))),
         entity_type_priority=str_tuple(raw.get("entity_type_priority")),
         type_guards=parse_type_guards(raw),
         content_filters=parse_content_filters(raw),

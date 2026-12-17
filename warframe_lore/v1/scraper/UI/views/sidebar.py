@@ -41,10 +41,10 @@ class Sidebar(QFrame):
         layout.setContentsMargins(8, 8, 8, 8)
         self.title = QLabel("Univers (0)")
         self.title.setStyleSheet("font-weight: 600; color: #1e293b;")
-        self.filter_input = QLineEdit(
-            placeholderText="Filtrer les univers...", clearButtonEnabled=True
-        )
-        self.list = QListWidget(spacing=2)
+        self.filter_input = QLineEdit(placeholderText="Rechercher...")
+        self.filter_input.setClearButtonEnabled(True)
+        self.list = QListWidget()
+        self.list.setSpacing(2)
         layout.addWidget(self.title)
         layout.addLayout(self._actions_row())
         layout.addWidget(self.filter_input)
@@ -54,7 +54,8 @@ class Sidebar(QFrame):
         self.list.currentItemChanged.connect(self._emit_selection)
 
     def _actions_row(self) -> QHBoxLayout:
-        row = QHBoxLayout(spacing=4)
+        row = QHBoxLayout()
+        row.setSpacing(4)
         for icon, tip, slot in (
             ("rename", "Renommer (F2)", self.rename_requested.emit),
             ("settings", "Paramètres globaux", self.settings_requested.emit),
@@ -101,14 +102,12 @@ class Sidebar(QFrame):
     def select(self, universe_id: str | None) -> None:
         if not universe_id:
             self.list.clearSelection()
-            self._sync_item_actions(None)
-            return
+            return self._sync_item_actions(None)
         for index in range(self.list.count()):
             item = self.list.item(index)
             if item and item.data(int(Qt.ItemDataRole.UserRole)) == universe_id:
                 self.list.setCurrentItem(item)
-                self._sync_item_actions(universe_id)
-                return
+                return self._sync_item_actions(universe_id)
         self._sync_item_actions(None)
 
     def selected_id(self) -> str | None:

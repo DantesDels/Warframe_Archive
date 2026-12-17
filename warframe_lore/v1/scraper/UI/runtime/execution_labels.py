@@ -25,3 +25,14 @@ STATUS_LABELS = {
 }
 
 ACTIVE_STATES = frozenset({"starting", "running", "busy", "paused"})
+
+
+def terminal_metrics(
+    state: str, last_progress: int, elapsed: int
+) -> tuple[int, int]:
+    """Compute final ``(progress, elapsed)`` for non-active execution states."""
+    if state == "idle":
+        return 0, 0
+    if state == "done":
+        return 100, elapsed
+    return min(last_progress, 99), elapsed

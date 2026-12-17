@@ -14,7 +14,7 @@ class HeaderBar(QFrame):
         self.setObjectName("HeaderBar")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 8, 16, 8)
-        self.title = QLabel("UNIVERS")
+        self.title = QLabel("ATELIER")
         self.title.setObjectName("HeaderTitle")
         self.selection = QLabel("SÉLECTION : —")
         self.selection.setObjectName("HeaderSelection")
@@ -37,4 +37,4 @@ class HeaderBar(QFrame):
     def set_context(self, selected: str | None, count: int, status: str) -> None:
         name = selected or "—"
         self.selection.setText(f"SÉLECTION : {name}")
-        self.meta.setText(f"• {status} • {count} Univers")
+        self.meta.setText(f"• {status} • {count} en base")

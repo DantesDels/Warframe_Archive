@@ -76,8 +76,9 @@ def consolidate(
     )
     articles = blueprint.name_articles if blueprint else ()
     titles = blueprint.name_titles if blueprint else ()
+    suffixes = blueprint.name_variant_suffixes if blueprint else ()
     entities, id_map = cluster_entities(
-        raw_entities, articles=articles, titles=titles
+        raw_entities, articles=articles, titles=titles, variant_suffixes=suffixes
     )
     priority = blueprint.entity_type_priority if blueprint else ()
     entities, cross_map = dedupe_cross_type(entities, priority)

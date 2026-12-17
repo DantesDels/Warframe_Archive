@@ -10,10 +10,10 @@ import requests
 
 from ....ports.outbound.llm import LlmRequest, LlmResponse
 from .endpoint_probe import normalize_openai_endpoint
+from .openai_http import post_openai_completion
 
 _DEFAULT_TIMEOUT = (10.0, 300.0)
 _UNLIMITED = 1_000_000_000
-_EXT_KEYS = frozenset({"response_format", "cache_prompt", "chat_template_kwargs"})
 
 
 @dataclass(slots=True)
@@ -39,9 +39,16 @@ class OpenAiCompatLlmAdapter:
         self.budget, self.http_client, self.timeout = budget, http_client, timeout
         self.api_key = api_key or str(getattr(budget, "api_key", "") or "")
         self._tls, self._lock = local(), Lock()
+        self._sessions: list[requests.Session] = []
         self.calls = self.failed_calls = self.consecutive_failures = 0
-        self.tokens_used = 0
-        self.last_error = ""
+        self.tokens_used, self.last_error = 0, ""
+
+    def close(self) -> None:
+        """Close every active HTTP session to abort in-flight LLM calls."""
+        with self._lock:
+            sessions, self._sessions = list(self._sessions), []
+        for sess in sessions:
+            sess.close()
 
     def remaining_tokens(self) -> int:
         cap = int(self.budget.max_tokens)
@@ -65,9 +72,11 @@ class OpenAiCompatLlmAdapter:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        sys_p = request.system_prompt
-        msgs = [{"role": "system", "content": sys_p}] if sys_p else []
-        msgs.append({"role": "user", "content": request.prompt})
+        msgs = (
+            [{"role": "system", "content": request.system_prompt}]
+            if request.system_prompt
+            else []
+        ) + [{"role": "user", "content": request.prompt}]
         payload: dict[str, Any] = {
             "model": self.budget.model, "messages": msgs,
             "max_tokens": min(max(1, request.max_tokens), remaining),
@@ -79,18 +88,17 @@ class OpenAiCompatLlmAdapter:
         data = self._post_completion(url, payload, headers)
         choices = data.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
-        raw_msg, raw_usage = first.get("message"), data.get("usage")
-        msg = cast(dict[str, Any], raw_msg) if isinstance(raw_msg, dict) else {}
-        usage = cast(dict[str, Any], raw_usage) if isinstance(raw_usage, dict) else {}
+        msg = cast(dict[str, Any], first.get("message") or {})
+        usage = cast(dict[str, Any], data.get("usage") or {})
         text = str(msg.get("content") or "").strip()
         used = int(usage.get("total_tokens", 0) or max(1, len(text) // 4))
         with self._lock:
-            self.calls += 1
-            self.tokens_used += used
-            self.consecutive_failures = 0
-        model = str(data.get("model") or self.budget.model)
+            self.calls, self.tokens_used, self.consecutive_failures = (
+                self.calls + 1, self.tokens_used + used, 0,
+            )
         return LlmResponse(
-            text=text, tokens_used=used, model=model,
+            text=text, tokens_used=used,
+            model=str(data.get("model") or self.budget.model),
             finish_reason=str(first.get("finish_reason") or ""),
         )
 
@@ -100,25 +108,12 @@ class OpenAiCompatLlmAdapter:
         client = self.http_client or getattr(self._tls, "session", None)
         if client is None:
             client = self._tls.session = requests.Session()
+            with self._lock:
+                self._sessions.append(client)
         try:
-            resp = client.post(url, json=payload, headers=headers, timeout=self.timeout)
-            status = int(getattr(resp, "status_code", 0))
-            if status in {400, 422} and (_EXT_KEYS & payload.keys()):
-                plain = {k: v for k, v in payload.items() if k not in _EXT_KEYS}
-                resp = client.post(
-                    url, json=plain, headers=headers, timeout=self.timeout
-                )
-                status = int(getattr(resp, "status_code", 0))
+            return post_openai_completion(client, url, payload, headers, self.timeout)
         except Exception as exc:
             self.failed_calls += 1
             self.consecutive_failures += 1
             self.last_error = f"{url} -> {exc}"
             raise
-        if status >= 400 or status == 0:
-            self.failed_calls += 1
-            self.consecutive_failures += 1
-            det = str(getattr(resp, "text", "") or "")[:240].strip()
-            self.last_error = f"HTTP {status} sur {url}" + (f" ({det})" if det else "")
-            tail = f" : {det}" if det else ""
-            raise RuntimeError(f"Erreur HTTP LLM ({status}){tail}")
-        return resp.json()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -22,6 +23,9 @@ def extract_doc_entities(
     tax_counts: Counter[str],
     *,
     should_stop: Callable[[], bool] | None = None,
+    max_llm_chunks: int = 0,
+    llm_deadline: float | None = None,
+    on_llm_call: Callable[[int], None] | None = None,
 ) -> tuple[list[Entity], list[Relation], list[Mention], int]:
     """Extract entities, relations and mentions from chunks of one document."""
     doc_id = str(hydrated.get("id") or "doc")
@@ -31,6 +35,7 @@ def extract_doc_entities(
     rels: list[Relation] = []
     mens: list[Mention] = []
     chunk_count = 0
+    doc_llm_ok = 0
     for idx, (chunk, section) in enumerate(iter_doc_chunks(hydrated)):
         if not chunk.strip():
             continue
@@ -51,9 +56,12 @@ def extract_doc_entities(
         ents.extend(c_ents)
         rels.extend(c_rels)
         mens.extend(c_mens)
-        if adapter is not None and can_call_llm(adapter):
+        under_cap = max_llm_chunks <= 0 or doc_llm_ok < max_llm_chunks
+        under_time = llm_deadline is None or time.monotonic() < llm_deadline
+        if adapter is not None and under_cap and under_time and can_call_llm(adapter):
             if should_stop is not None and should_stop():
                 break
+            before = int(getattr(adapter, "calls", 0) or 0)
             l_ents, l_rels, l_mens = enrich_chunk_with_llm(
                 adapter,
                 chunk,
@@ -62,6 +70,11 @@ def extract_doc_entities(
                 url=url,
                 taxonomy=tax,
             )
+            after = int(getattr(adapter, "calls", 0) or 0)
+            if after > before:
+                doc_llm_ok += 1
+            if on_llm_call is not None:
+                on_llm_call(after)
             ents.extend(l_ents)
             rels.extend(l_rels)
             mens.extend(l_mens)

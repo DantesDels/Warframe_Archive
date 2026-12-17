@@ -118,7 +118,7 @@ def emit_artifacts(
             out_dir, universe, docs,
             sources=kwargs.get("sources"),
             reporter=reporter,
-            should_stop=should_stop,
+            should_stop=should_stop, control=control,
             graph_rag_config=graph_rag_cfg,
             graph_rag_enabled=bool(kwargs.get("graph_rag_enabled")),
             fact_check_config=fc_cfg,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +14,7 @@ from .aliases import resolve_aliases
 from .doc_extract import extract_doc_entities
 from .models import Entity, Mention, Relation, SemanticBundle
 from .noise import prune_corpus_entities
-from .runtime_helpers import hydrate_doc, resolve_llm_adapter
+from .runtime_helpers import bind_adapter_abort, hydrate_doc, resolve_llm_adapter
 
 
 def extract_docs_semantics(
@@ -26,6 +27,10 @@ def extract_docs_semantics(
     max_docs: int = 500,
     should_stop: Callable[[], bool] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
+    control: Any = None,
+    max_llm_chunks_per_doc: int = 0,
+    max_llm_seconds: float = 0.0,
+    on_llm_progress: Callable[[int, int, int], None] | None = None,
 ) -> SemanticBundle:
     """Extract entities, typed relations and chunk provenance from documents."""
     adapter = resolve_llm_adapter(llm_budget, llm_adapter)
@@ -33,24 +38,31 @@ def extract_docs_semantics(
     all_rels: list[Relation] = []
     all_mens: list[Mention] = []
     tax_counts: Counter[str] = Counter()
-    chunk_count = 0
+    chunk_count, processed = 0, 0
     selected = docs[:max_docs]
-    processed = 0
-
-    for doc in selected:
-        if should_stop is not None and should_stop():
-            break
-        hydrated = hydrate_doc(doc, blob_root)
-        ents, rels, mens, n_chunks = extract_doc_entities(
-            hydrated, adapter, tax_counts, should_stop=should_stop
-        )
-        all_ents.extend(ents)
-        all_rels.extend(rels)
-        all_mens.extend(mens)
-        chunk_count += n_chunks
-        processed += 1
-        if on_progress is not None:
-            on_progress(processed, len(selected))
+    deadline = time.monotonic() + max_llm_seconds if max_llm_seconds > 0 else None
+    with bind_adapter_abort(adapter, control):
+        for idx, doc in enumerate(selected, start=1):
+            if should_stop is not None and should_stop():
+                break
+            hydrated = hydrate_doc(doc, blob_root)
+            llm_cb = (
+                (lambda calls, i=idx: on_llm_progress(i, len(selected), calls))
+                if on_llm_progress is not None
+                else None
+            )
+            ents, rels, mens, n_chunks = extract_doc_entities(
+                hydrated, adapter, tax_counts, should_stop=should_stop,
+                max_llm_chunks=max_llm_chunks_per_doc, llm_deadline=deadline,
+                on_llm_call=llm_cb,
+            )
+            all_ents.extend(ents)
+            all_rels.extend(rels)
+            all_mens.extend(mens)
+            chunk_count += n_chunks
+            processed += 1
+            if on_progress is not None:
+                on_progress(processed, len(selected))
 
     entities, relations, mentions = resolve_aliases(all_ents, all_rels, all_mens)
     entities, relations, mentions = prune_corpus_entities(

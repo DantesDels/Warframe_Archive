@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
@@ -69,3 +70,18 @@ def can_call_llm(adapter: LlmPort) -> bool:
         return False
     failures = int(getattr(adapter, "consecutive_failures", 0) or 0)
     return failures < _MAX_CONSECUTIVE_FAILURES
+
+
+@contextmanager
+def bind_adapter_abort(adapter: Any, control: Any) -> Iterator[None]:
+    """Bind ``adapter.close`` to ``control`` so Cancel aborts active HTTP calls."""
+    close_fn = getattr(adapter, "close", None)
+    reg_fn = getattr(control, "register_abort", None)
+    unreg_fn = getattr(control, "unregister_abort", None)
+    if callable(close_fn) and callable(reg_fn):
+        reg_fn(close_fn)
+    try:
+        yield
+    finally:
+        if callable(close_fn) and callable(unreg_fn):
+            unreg_fn(close_fn)

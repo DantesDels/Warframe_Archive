@@ -306,3 +306,106 @@ def test_semantic_rules_fast_on_large_corpus() -> None:
     assert elapsed < 3.0
     assert bundle.stats["document_count"] == 40
     assert bundle.entities
+
+
+def test_per_doc_llm_cap_and_wall_clock_deadline_prevent_95_stall() -> None:
+    import time
+
+    class _SlowOkHttp:
+        def __init__(self, delay: float = 0.0) -> None:
+            self.delay = delay
+            self.attempts = 0
+
+        def post(self, *_args: Any, **_kwargs: Any) -> Any:
+            self.attempts += 1
+            if self.delay:
+                time.sleep(self.delay)
+            return _OkResp()
+
+    docs = [_lore_doc(f"doc-{i}", repeat=40) for i in range(4)]
+    http = _SlowOkHttp()
+    adapter = OpenAiCompatLlmAdapter(
+        LlmBudget(enabled=True, model="m", max_calls=20, max_tokens=8192),
+        http_client=http,
+    )
+    llm_ticks: list[tuple[int, int, int]] = []
+    bundle = extract_docs_semantics(
+        docs, "u", llm_adapter=adapter, max_llm_chunks_per_doc=1,
+        on_llm_progress=lambda i, t, c: llm_ticks.append((i, t, c)),
+    )
+    assert http.attempts == 4
+    assert len(llm_ticks) == 4
+    assert bundle.stats["document_count"] == 4
+
+    # Wall-clock deadline stops LLM enrichment and completes remaining docs via rules.
+    slow_http = _SlowOkHttp(delay=0.05)
+    slow_adapter = OpenAiCompatLlmAdapter(
+        LlmBudget(enabled=True, model="m", max_calls=20, max_tokens=8192),
+        http_client=slow_http,
+    )
+    bounded = extract_docs_semantics(
+        docs, "u", llm_adapter=slow_adapter, max_llm_chunks_per_doc=1,
+        max_llm_seconds=0.08,
+    )
+    assert 1 <= slow_http.attempts < 4
+    assert bounded.stats["document_count"] == 4
+    assert bounded.entities
+
+
+def test_run_control_cancel_immediately_aborts_registered_llm_adapter() -> None:
+    control = RunControl()
+    closed = {"called": False}
+
+    class _FakeSession:
+        def close(self) -> None:
+            closed["called"] = True
+
+    adapter = OpenAiCompatLlmAdapter(LlmBudget(enabled=True, model="m"))
+    adapter._sessions.append(_FakeSession())  # type: ignore[arg-type]
+    control.register_abort(adapter.close)
+    control.cancel()
+    assert closed["called"] is True
+
+
+def test_emit_artifacts_emits_entry_96_and_merge_emits_99_without_cloning_kg(
+    tmp_path: Path,
+) -> None:
+    from types import SimpleNamespace
+
+    from warframe_lore.v1.scraper.UI.runtime.worker_support import (
+        merge_result_in_worker,
+    )
+
+    reporter = _RecordingReporter()
+    uni = {"id": "u", "name": "Universe"}
+    emit_artifacts(
+        tmp_path / "run", uni, [_lore_doc("doc-1", repeat=1)], ["json"],
+        graph_enabled=False,
+        graph_rag_config={"enabled": True, "model": ""},
+        reporter=reporter,
+    )
+    assert ("semantic", 96) in reporter.events
+    assert ("semantic", 98) in reporter.events
+
+    big_kg = {"u": {"entities": ["keep-identity"]}}
+    raw = {
+        "universes": [uni],
+        "sources": [],
+        "documents": [],
+        "runs": [],
+        "candidates": [],
+        "knowledge_graphs": big_kg,
+    }
+    snap = SimpleNamespace(raw_data=raw, workspace_path=tmp_path / "workspace.json")
+    status_seen: list[tuple[int, str]] = []
+    res: dict[str, Any] = {
+        "ok": True,
+        "runs": [{"universeId": "u", "docs": [], "run": {"id": "r1"}}],
+    }
+    merge_result_in_worker(
+        snap, res, on_status=lambda p, m: status_seen.append((p, m))
+    )
+    assert status_seen == [(99, "Sauvegarde du workspace...")]
+    assert res["merged_workspace_data"]["knowledge_graphs"] == big_kg
+    assert len(res["merged_workspace_data"]["runs"]) == 1
+    assert raw["runs"] == []

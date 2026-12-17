@@ -65,15 +65,26 @@ def worker_limits(
     }
 
 
-def merge_result_in_worker(snapshot: Any, result: dict[str, Any]) -> None:
+_MUTATED_WORKSPACE_KEYS = ("documents", "document_versions", "runs", "candidates")
+
+
+def merge_result_in_worker(
+    snapshot: Any, result: dict[str, Any], *, on_status: Any = None
+) -> None:
     """Merge and persist execution results off the Qt main thread."""
     raw = getattr(snapshot, "raw_data", None)
     if not isinstance(raw, dict):
         return
     if not (result.get("ok") or result.get("cancelled")):
         return
+    if callable(on_status):
+        on_status(99, "Sauvegarde du workspace...")
+    cloned = dict(raw)
+    for key in _MUTATED_WORKSPACE_KEYS:
+        if isinstance(raw.get(key), list):
+            cloned[key] = deepcopy(raw[key])
     ws_path = getattr(snapshot, "workspace_path", None)
-    worker_ws = WorkshopWorkspace(data=deepcopy(raw), path=ws_path)
+    worker_ws = WorkshopWorkspace(data=cloned, path=ws_path)
     apply_result(worker_ws, result)
     result["merged_workspace_data"] = worker_ws.data
 

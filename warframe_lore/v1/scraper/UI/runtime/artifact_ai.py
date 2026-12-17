@@ -12,6 +12,11 @@ from ...semantic.pipeline import extract_docs_semantics
 from ...truth.export import export_truth_report
 from ...truth.pipeline import analyze_docs_truth
 
+# Bound optional artifact-time LLM enrichment so scraping finishes predictably;
+# deep encyclopedic synthesis runs separately via the AI synthesis pipeline.
+_ARTIFACT_LLM_CHUNKS_PER_DOC = 1
+_ARTIFACT_LLM_MAX_SECONDS = 45.0
+
 
 def run_ai_artifact_passes(
     out_dir: Path,
@@ -25,6 +30,7 @@ def run_ai_artifact_passes(
     graph_rag_enabled: bool = False,
     fact_check_config: dict[str, Any] | None,
     fact_check_enabled: bool = False,
+    control: Any = None,
 ) -> list[Path]:
     """Run the enabled AI passes cooperatively so long analyses stay cancellable."""
     files: list[Path] = []
@@ -33,12 +39,19 @@ def run_ai_artifact_passes(
         isinstance(graph_rag_config, dict) and bool(graph_rag_config.get("enabled"))
     )
     if graph_rag_on:
+        total = min(len(docs), 500)
+        if reporter is not None and not (should_stop is not None and should_stop()):
+            reporter.emit(
+                "semantic",
+                f"Analyse sémantique (GraphRAG) : 0/{total} documents...",
+                current=0, total=total, percent=96,
+            )
         bundle = extract_docs_semantics(
-            docs,
-            uid,
-            llm_budget=graph_rag_config,
-            should_stop=should_stop,
-            on_progress=_semantic_progress(reporter),
+            docs, uid, llm_budget=graph_rag_config, should_stop=should_stop,
+            on_progress=_semantic_progress(reporter), control=control,
+            max_llm_chunks_per_doc=_ARTIFACT_LLM_CHUNKS_PER_DOC,
+            max_llm_seconds=_ARTIFACT_LLM_MAX_SECONDS,
+            on_llm_progress=_llm_progress(reporter),
         )
         files.extend(export_graphrag_bundle(out_dir / "graphrag", universe, bundle))
     fact_check_on = fact_check_enabled or (
@@ -48,13 +61,27 @@ def run_ai_artifact_passes(
         if reporter is not None:
             reporter.emit("truth", "Analyse vérité et conflits...", percent=99)
         report = analyze_docs_truth(
-            docs,
-            list(sources or []),
-            uid,
-            llm_budget=fact_check_config,
+            docs, list(sources or []), uid, llm_budget=fact_check_config,
         )
         files.extend(export_truth_report(out_dir / "truth", universe, report))
     return files
+
+
+def _llm_progress(
+    reporter: ProgressReporter | None,
+) -> Callable[[int, int, int], None] | None:
+    if reporter is None:
+        return None
+
+    def callback(doc_idx: int, total: int, calls: int) -> None:
+        percent = 96 + int(2 * doc_idx / max(total, 1))
+        reporter.emit(
+            "semantic",
+            f"Analyse sémantique : doc {doc_idx}/{total} (enrichissement IA : {calls})",
+            current=doc_idx, total=total, percent=percent,
+        )
+
+    return callback
 
 
 def _semantic_progress(

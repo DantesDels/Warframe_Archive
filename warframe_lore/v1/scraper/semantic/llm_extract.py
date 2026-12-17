@@ -18,12 +18,12 @@ from .models import (
 )
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
-_PROMPT_TEMPLATE = (
-    "Extract JSON with keys 'entities' ([{{name, kind, aliases}}]) and "
-    "'relations' ([{{source, target, type, evidence}}]). "
+_SYSTEM_PROMPT = (
+    "Extract JSON with keys 'entities' ([{name, kind, aliases}]) and "
+    "'relations' ([{source, target, type, evidence}]). "
     "Allowed entity kinds: person, location, faction, concept, timeline. "
     "Allowed relation types: BELONGS_TO, LOCATED_IN, ALLIED_WITH, OPPOSES, "
-    "CREATED_BY, PART_OF, OCCURRED_IN, RELATED_TO. Return JSON only.\n\nText:\n{text}"
+    "CREATED_BY, PART_OF, OCCURRED_IN, RELATED_TO. Return JSON only."
 )
 
 
@@ -38,9 +38,13 @@ def enrich_chunk_with_llm(
     max_tokens: int = 512,
 ) -> tuple[list[Entity], list[Relation], list[Mention]]:
     """Run one budgeted LLM extraction call and parse validated entities/relations."""
-    prompt = _PROMPT_TEMPLATE.format(text=chunk_text[:2500])
+    prompt = f"Text:\n{chunk_text[:2000]}"
     try:
-        resp = adapter.generate(LlmRequest(prompt=prompt, max_tokens=max_tokens))
+        resp = adapter.generate(
+            LlmRequest(
+                prompt=prompt, system_prompt=_SYSTEM_PROMPT, max_tokens=max_tokens
+            )
+        )
     except Exception:  # noqa: BLE001
         return [], [], []
     data = _parse_json(resp.text)

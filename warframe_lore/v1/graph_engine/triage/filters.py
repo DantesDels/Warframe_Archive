@@ -8,9 +8,10 @@ from functools import lru_cache
 from ..documents import SourceChunk
 from .noise_policy import (
     DEFAULT_NOISE_POLICY,
-    NARRATIVE_SECTION_HINTS,
     SKIP_SECTIONS,
     NoisePolicy,
+    is_skipped_repo_path,
+    is_stat_or_patch_sheet,
     noise_policy_from_blueprint,
 )
 
@@ -19,6 +20,7 @@ __all__ = [
     "NoisePolicy",
     "is_noise_chunk",
     "is_noise_document",
+    "is_skipped_repo_path",
     "noise_policy_from_blueprint",
     "score_chunk",
 ]
@@ -31,11 +33,6 @@ _HIGH_VALUE_SECTIONS = (
 _SENTENCE_END_RE = re.compile(r"[.!?](?:\s|$)")
 _DROP_LINE_RE = re.compile(r"\b\d+(?:\.\d+)?\s*%|\{\s*\"[a-zA-Z0-9_]+\"\s*:")
 _PROPER_NOUN_RE = re.compile(r"\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}")
-_PATCH_BULLET_RE = re.compile(
-    r"(?:^|\n)\s*(?:[-*•]\s*)?(?:fixed|changed|added|adjusted|optimized)\s+",
-    re.IGNORECASE,
-)
-_HEADING_RE = re.compile(r"(?:^|\n)\s*(?:#{1,4}\s+|={2,4}\s*)([^\n=#]+)")
 
 
 @lru_cache(maxsize=8)
@@ -46,30 +43,24 @@ def _title_word_pattern(words: tuple[str, ...]) -> re.Pattern[str]:
     )
 
 
-def _has_narrative_section(text: str) -> bool:
-    for match in _HEADING_RE.finditer(text):
-        heading = match.group(1).strip().lower()
-        if any(hint in heading for hint in NARRATIVE_SECTION_HINTS):
-            return True
-    return False
-
-
 def is_noise_document(
     title: str, url: str, text: str, category: str = "",
     *, policy: NoisePolicy | None = None,
 ) -> bool:
     """Return True when a whole document is patch/marketing/stat/boilerplate noise."""
     pol = policy or DEFAULT_NOISE_POLICY
-    url_low, title_low, cat_low = url.lower(), title.lower(), category.lower()
-    if any(tok in url_low for tok in pol.url_tokens):
+    url_low, title_low, cat_low = url.lower(), title.lower().strip(), category.lower()
+    if is_skipped_repo_path(url_low, pol) or is_skipped_repo_path(title_low, pol):
+        return True
+    if any(t in url_low for t in pol.url_tokens) or title_low in pol.exact_titles:
         return True
     if any(tok in title_low for tok in pol.title_tokens):
         return True
-    if _title_word_pattern(pol.title_words).search(title_low):
+    if pol.title_words and _title_word_pattern(pol.title_words).search(title_low):
         return True
     if any(tok in cat_low for tok in pol.promotional_categories):
         return True
-    return _is_stat_or_patch_sheet(text, pol)
+    return is_stat_or_patch_sheet(text, pol)
 
 
 def is_noise_chunk(
@@ -125,12 +116,3 @@ def score_chunk(chunk: SourceChunk, doc_title: str = "") -> float:
 
 def _digit_ratio(line: str) -> float:
     return sum(ch.isdigit() for ch in line) / max(1, len(line))
-
-
-def _is_stat_or_patch_sheet(text: str, policy: NoisePolicy | None = None) -> bool:
-    pol = policy or DEFAULT_NOISE_POLICY
-    low = text.lower()
-    if len(_PATCH_BULLET_RE.findall(text)) >= 3:
-        return True
-    stat_hits = sum(1 for m in pol.stat_markers if m in low)
-    return stat_hits >= pol.stat_hit_threshold and not _has_narrative_section(text)

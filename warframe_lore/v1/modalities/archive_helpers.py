@@ -8,6 +8,27 @@ from typing import Any
 
 from ..scraper.semantic.models import canonical_key
 from ..scraper.storage import read_json
+from .dialogue_models import DialogueGraph
+from .dialogue_normalizer import normalize_dialogue_payload
+
+
+def parse_dialogue_doc(
+    doc: dict[str, Any],
+    *,
+    title: str,
+    source_id: str,
+    source_url: str,
+    dictionaries: dict[str, dict[str, str]] | None = None,
+) -> DialogueGraph | None:
+    """Normalize a dialogue payload from explicit dict fields or inline JSON."""
+    raw = doc.get("dialogue_graph") or doc.get("data") or try_parse_inline_json(doc)
+    return normalize_dialogue_payload(
+        raw,
+        name=title,
+        source_id=source_id,
+        source_url=source_url,
+        dictionaries=dictionaries,
+    )
 
 
 def try_parse_inline_json(doc: dict[str, Any]) -> Any:

@@ -93,6 +93,17 @@ def sanitize_aliases(
     out: list[Entity] = []
     for ent in entities:
         own = canonical_key(ent.name)
+        attrs = ent.attributes
+        raw_role = str(attrs.get("role") or "").strip() if attrs else ""
+        if raw_role and (
+            canonical_key(raw_role) == own
+            or (
+                corpus is not None
+                and " " not in raw_role
+                and corpus.is_omnipresent_term(raw_role)
+            )
+        ):
+            attrs = {k: v for k, v in attrs.items() if k != "role"}
         kept: list[str] = []
         for alias in ent.aliases:
             if not is_valid_alias(alias, own, blueprint):
@@ -111,8 +122,8 @@ def sanitize_aliases(
                 continue
             kept.append(alias)
         out.append(
-            Entity(ent.id, ent.name, ent.entity_type, kept, ent.attributes, ent.facts)
-            if len(kept) != len(ent.aliases)
+            Entity(ent.id, ent.name, ent.entity_type, kept, attrs, ent.facts)
+            if (len(kept) != len(ent.aliases) or attrs is not ent.attributes)
             else ent
         )
     return out

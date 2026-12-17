@@ -46,25 +46,25 @@ class ObsidianSynthesizer:
         depth_mode: str = "fast_batch", archive_store: RawArchiveStore | None = None,
         narrator_persona: str = "",
     ) -> None:
-        self.blueprint, self.exporter, self.llm = blueprint, exporter, llm
+        r = RawArchiveRetriever(archive_store, blueprint) if archive_store else None
+        self.blueprint, self.exporter, self.llm, self.retriever = (
+            blueprint, exporter, llm, r,
+        )
         self.max_workers, self.depth_mode = max(1, max_workers), depth_mode
-        self.retriever = RawArchiveRetriever(archive_store) if archive_store else None
-        fallback_persona = str(blueprint.styles.get("narrator_persona") or "")
-        self.narrator_persona = narrator_persona or fallback_persona
+        fb = str(blueprint.styles.get("narrator_persona") or "")
+        self.narrator_persona = narrator_persona or fb
 
     def _write_plan(
         self, plan: NotePlan, digest: str, graph: KnowledgeGraph,
         prefetched: str | None, deep_writer: DeepRagSectionWriter | None,
     ) -> None:
         if plan.relative_path.endswith(".canvas"):
-            self.exporter.write_note(plan.relative_path, plan.body)
-            return
+            return self.exporter.write_note(plan.relative_path, plan.body)
         refs, prose = plan.referenced_sources, prefetched
         n_ctx, names = plan.narrative_context, plan.search_names
         if prose is None and deep_writer is not None and n_ctx:
-            etype = plan.entity_type or "concept"
             prose = deep_writer.synthesize_entity_sections(
-                etype, names, n_ctx, referenced_sources=refs
+                plan.entity_type or "concept", names, n_ctx, referenced_sources=refs
             )
         rendered = inject_llm_narrative(plan.body, None, n_ctx, prefetched=prose)
         rendered = inject_enrichment_blocks(
@@ -79,9 +79,8 @@ class ObsidianSynthesizer:
             )
             if plan.apply_autolink else rendered
         )
-        fm = render_frontmatter(
-            {"locked": False, **plan.fields, "content_hash": digest}
-        )
+        fields = {"locked": False, **plan.fields, "content_hash": digest}
+        fm = render_frontmatter(fields)
         self.exporter.write_note(plan.relative_path, f"{fm}\n{body}")
 
     def synthesize(

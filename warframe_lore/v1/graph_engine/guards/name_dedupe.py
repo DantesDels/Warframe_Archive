@@ -19,8 +19,25 @@ def _dominance(
     )
 
 
+def _stripped_key(
+    name: str, articles: tuple[str, ...], titles: tuple[str, ...]
+) -> str:
+    key = canonical_key(name)
+    for prefix_list in (articles, titles):
+        for token in prefix_list:
+            pref = f"{token} "
+            if key.startswith(pref) and len(key) > len(pref) + 2:
+                key = key[len(pref) :]
+                break
+    return key
+
+
 def dedupe_cross_type(
-    entities: list[Entity], type_priority: tuple[str, ...] = ()
+    entities: list[Entity],
+    type_priority: tuple[str, ...] = (),
+    *,
+    articles: tuple[str, ...] = (),
+    titles: tuple[str, ...] = (),
 ) -> tuple[list[Entity], dict[str, str]]:
     """Fuse entities sharing one canonical name into the most documented type."""
     priority = {name: index for index, name in enumerate(type_priority)}
@@ -28,7 +45,7 @@ def dedupe_cross_type(
     out: list[Entity] = []
     id_map: dict[str, str] = {}
     for ent in entities:
-        key = canonical_key(ent.name)
+        key = _stripped_key(ent.name, articles, titles)
         if not key:
             out.append(ent)
             continue

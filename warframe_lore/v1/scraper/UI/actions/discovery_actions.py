@@ -9,6 +9,8 @@ from typing import Any
 from PySide6.QtWidgets import QMessageBox
 
 from ...collect.language_purge import universe_allowed_languages
+from ...discovery.sync_scope import SyncOptions
+from ..dialogs.sync_options_dialog import prompt_sync_options
 from ..runtime.discovery_runner import start_discovery
 
 
@@ -45,7 +47,12 @@ def discover_selected(app: Any) -> None:
     ))
 
 
-def sync_selected(app: Any, universe_id: str | None = None) -> None:
+def sync_selected(
+    app: Any,
+    universe_id: str | None = None,
+    *,
+    sync_options: SyncOptions | None = None,
+) -> None:
     uid = universe_id or app.selected_id()
     universe = app.workspace.get(uid or "")
     if universe is None:
@@ -53,6 +60,15 @@ def sync_selected(app: Any, universe_id: str | None = None) -> None:
             app, "Synchronisation", "Sélectionnez d'abord un Univers."
         )
         return
+    chosen = sync_options
+    if chosen is None:
+        initial = SyncOptions.from_mapping(universe.get("sync_options"))
+        chosen = prompt_sync_options(app, str(universe.get("name", "")), initial)
+        if chosen is None:
+            return
+    universe["sync_options"] = chosen.to_dict()
+    if hasattr(app.workspace, "save"):
+        app.workspace.save()
     apply_discovery(app, universe, lambda count: _notify(
         app, "Synchronisation",
         f"Synchronisation terminée pour {universe['name']} "

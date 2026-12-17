@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, cast
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QMessageBox
 
 from ...dialogs.add_source_dialog import AddSourceDialog
 from ...manual_import import register_manual_candidate
 from ..simple_table import SimpleTable
+from ..table_filter import SORT_ROLE, sort_key
 from .bulk import apply_bulk_status, batch_context, drop_sources
 from .preview_worker import start_preview
 
@@ -52,18 +55,22 @@ def preview_children(
     universe: dict[str, Any],
     on_change: Callable[[], None],
 ) -> None:
-    """Discover child URLs of the first selected candidate for manual review."""
-    candidate_id = table.selected_id()
-    candidates = cast(
-        list[dict[str, Any]], workspace.candidates_for(str(universe["id"]))
-    )
-    candidate = next(
-        (item for item in candidates if str(item.get("id")) == candidate_id), None
-    )
-    if candidate:
-        start_preview(
-            table, workspace, universe, str(candidate.get("location", "")), on_change
+    """Discover child URLs for every selected candidate in one batch."""
+    selected_ids = table.selected_ids()
+    if not selected_ids:
+        return
+    by_id = {
+        str(item.get("id", "")): item
+        for item in cast(
+            list[dict[str, Any]], workspace.candidates_for(str(universe["id"]))
         )
+    }
+    locations = list(dict.fromkeys(
+        loc for cid in selected_ids
+        if (cand := by_id.get(cid)) and (loc := str(cand.get("location", "")).strip())
+    ))
+    if locations:
+        start_preview(table, workspace, universe, locations, on_change)
 
 
 def add_manual(
@@ -93,3 +100,30 @@ def add_manual(
         )
         return
     on_change()
+
+
+def commit_candidate_title(
+    table: SimpleTable,
+    workspace: Any,
+    by_id: dict[str, dict[str, Any]],
+    item: QStandardItem,
+) -> None:
+    """Persist an inline edit of the candidate Title column (column 1)."""
+    if item.column() != 1:
+        return
+    first = table.model_data.item(item.row(), 0)
+    cid = str(first.data(Qt.ItemDataRole.UserRole) or "") if first else ""
+    cand = by_id.get(cid)
+    if cand is None:
+        return
+    new_title = item.text().strip()
+    if str(cand.get("title", "")) == new_title:
+        return
+    cand["title"] = new_title
+    table.model_data.blockSignals(True)
+    item.setText(new_title)
+    item.setToolTip(new_title)
+    item.setData(sort_key(new_title), SORT_ROLE)
+    table.model_data.blockSignals(False)
+    if hasattr(workspace, "save"):
+        workspace.save()

@@ -51,7 +51,9 @@ class AliasCorpusIndex:
             _index_title(titles, excerpt.document_title, doc_key)
         for entry in archive_entries:
             doc_key = str(getattr(entry, "entry_id", "") or getattr(entry, "url", ""))
-            text = str(getattr(entry, "content", "") or "")
+            text = str(
+                getattr(entry, "text", "") or getattr(entry, "content", "") or ""
+            )
             title = str(getattr(entry, "title", "") or "")
             if doc_key and text:
                 parts.setdefault(doc_key, []).append(text)
@@ -90,3 +92,13 @@ class AliasCorpusIndex:
         return not any(
             pattern.search(self.documents.get(doc, "")[:240]) for doc in host_docs
         )
+
+    def is_omnipresent_term(
+        self, surface: str, *, min_ratio: float = 0.35, min_docs: int = 4
+    ) -> bool:
+        """True when ``surface`` appears across a dominant fraction of all docs."""
+        total = len(self.documents)
+        if total < min_docs:
+            return False
+        threshold = max(min_docs, int(total * min_ratio))
+        return self.document_frequency(surface) >= threshold

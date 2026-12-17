@@ -32,27 +32,10 @@ class GitProvider:
                     headers["Authorization"] = f"Bearer {self.token.strip()}"
                 resp = client.get(url, headers=headers, use_cache=True)
                 body = bytes(getattr(resp, "content", b""))
-                parsed = _parse(body, universe_id, term)
-                if parsed:
-                    return parsed
+                return _parse(body, universe_id, term)
             except Exception:
-                pass
-        slug = slugify(term) or "repo"
-        loc = f"https://github.com/search?q={quote_plus(term)}&type=repositories"
-        return [
-            Candidate(
-                id=f"git-{slug}",
-                universe_id=universe_id,
-                kind="website",
-                location=loc,
-                title=f"Dépôts Git: {term}",
-                score=0.5,
-                proof=f"Recherche de dépôt Git pour '{term}'",
-                discovered_by="git",
-                score_breakdown={"authority": 0.5, "confidence": 0.45},
-                metadata={"probe": "git", "query": term},
-            )
-        ]
+                return []
+        return []
 
 
 def _parse(body: bytes, uid: str, term: str) -> list[Candidate]:

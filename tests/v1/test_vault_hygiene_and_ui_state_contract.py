@@ -335,3 +335,65 @@ def test_ui_header_sidebar_clarity_and_cancelled_progress_timer() -> None:
     header.deleteLater()
     sidebar.deleteLater()
     panel.deleteLater()
+
+
+def test_table_column_widths_persist_across_reloads_and_app_restart(
+    tmp_path: Path,
+) -> None:
+    """User-resized column widths persist to disk and survive app restart."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from PySide6.QtWidgets import QApplication
+
+    from warframe_lore.v1.scraper.UI.state.column_widths import (
+        flush_all_column_widths,
+        set_column_widths_path,
+    )
+    from warframe_lore.v1.scraper.UI.views.simple_table import SimpleTable
+    from warframe_lore.v1.scraper.UI.views.sources_view import SourcesView
+    from warframe_lore.v1.scraper.UI.workspace import WorkshopWorkspace
+
+    _app = QApplication.instance() or QApplication([])
+    store_file = tmp_path / "table_columns.json"
+    set_column_widths_path(store_file)
+    try:
+        headers = ["Titre", "Catégorie", "Statut"]
+        t1 = SimpleTable(headers)
+        t1.set_rows([["Chronique", "Lore", "Actif"]], ids=["d1"])
+        # Programmatic initial layout must not create a spurious user override file.
+        flush_all_column_widths()
+        assert not store_file.exists()
+
+        # Simulate user widening column 0 and narrowing column 1.
+        t1.setColumnWidth(0, 485)
+        t1.setColumnWidth(1, 92)
+        flush_all_column_widths()
+        assert store_file.is_file()
+
+        # Reloading rows keeps the user's chosen widths intact.
+        t1.set_rows([["Autre titre long", "Histoire", "OK"]], ids=["d2"])
+        assert t1.columnWidth(0) == 485
+        assert t1.columnWidth(1) == 92
+        t1.deleteLater()
+
+        # Simulate closing and reopening: a new SimpleTable restores saved widths.
+        t2 = SimpleTable(headers)
+        t2.set_rows([["Nouveau", "Lore", "OK"]], ids=["d3"])
+        assert t2.columnWidth(0) == 485
+        assert t2.columnWidth(1) == 92
+        t2.deleteLater()
+
+        # Verify SourcesView QTableView also persists and restores user widths.
+        ws = WorkshopWorkspace(path=tmp_path / "workspace.json")
+        uni = ws.create("Aethelgard")
+        s1 = SourcesView(ws, uni, lambda: None)
+        s1.table.setColumnWidth(0, 510)
+        s1.table.setColumnWidth(2, 175)
+        flush_all_column_widths()
+        s1.deleteLater()
+
+        s2 = SourcesView(ws, uni, lambda: None)
+        assert s2.table.columnWidth(0) == 510
+        assert s2.table.columnWidth(2) == 175
+        s2.deleteLater()
+    finally:
+        set_column_widths_path(None)

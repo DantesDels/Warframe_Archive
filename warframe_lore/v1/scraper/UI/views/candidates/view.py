@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QVBoxLayout, QWidget
 from ....collect.language import is_url_language_allowed
 from ...formatting import display_kind, display_percent, display_source_status
 from ..simple_table import MAX_VISIBLE_ROWS, SimpleTable
+from .actions import commit_candidate_title
 from .language_selector import (
     build_language_selector_bar,
     universe_allowed_languages,
@@ -36,6 +37,7 @@ def candidates_view(
     table = SimpleTable(
         HEADERS, stretch_columns=[0], elide_first=True, left_columns={0, 1, 5},
         multi_select=True, column_widths=COMPACT_WIDTHS, hidden_columns={5},
+        editable_columns={1},
     )
     proxy = CandidateFilterProxy(table)
     init_langs = universe_allowed_languages(workspace, str(universe.get("id", "")))
@@ -74,13 +76,14 @@ def candidates_view(
         widget, workspace, universe, _on_langs_changed, on_change
     )
     filter_bar, _, _ = build_filter_and_select_bar(table, proxy, _sync_state)
+    table.model_data.itemChanged.connect(
+        lambda item: commit_candidate_title(table, workspace, by_id, item)
+    )
     sel_model = table.selectionModel()
     if sel_model is not None:
         sel_model.selectionChanged.connect(lambda *_a: _sync_state())
-
-    layout.addLayout(lang_bar)
-    layout.addLayout(filter_bar)
-    layout.addLayout(actions_bar)
+    for item in (lang_bar, filter_bar, actions_bar):
+        layout.addLayout(item)
     layout.addWidget(table, 1)
     layout.addWidget(detail)
     _sync_state()

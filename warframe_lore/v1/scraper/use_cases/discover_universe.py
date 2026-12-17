@@ -6,6 +6,7 @@ from dataclasses import asdict, is_dataclass
 from typing import Any, cast
 
 from ..discovery import discover
+from ..discovery.sync_scope import parse_sync_options, sort_candidate_dicts
 
 
 def discover_universe(
@@ -46,6 +47,7 @@ def discover_universe(
             continue
         existing.add(key)
         new_payloads.append(_payload(item))
+    options = parse_sync_options(universe, cfg)
     merged = [
         candidate
         for candidate in cast(
@@ -53,8 +55,11 @@ def discover_universe(
         )
         if str(candidate.get("universeId")) != str(universe["id"])
     ]
-    merged.extend(workspace.candidates_for(str(universe["id"])))
-    merged.extend(new_payloads)
+    uni_cands = [
+        *cast(list[dict[str, Any]], workspace.candidates_for(str(universe["id"]))),
+        *new_payloads,
+    ]
+    merged.extend(sort_candidate_dicts(uni_cands, options.sort_by))
     workspace.data["candidates"] = merged
     workspace.save()
     return new_payloads

@@ -86,7 +86,10 @@ DEFAULT_BLUEPRINT_RAW = {
         "personnage", "personnages", "npc", "boss", "mini-boss", "enemy",
         "enemies", "unit", "units", "weapon", "item", "class", "archetype",
         "avatar", "exosuit", "battlesuit", "suit", "mech", "faction",
-        "concept", "event",
+        "concept", "event", "location", "era", "arc", "quest", "mission",
+        "mechanic", "ability", "status effect", "damage type",
+        "playable frame", "playable suit", "combat suit", "armor suit",
+        "character class", "hero class", "game mode",
     ],
     "alias_guard": {
         "doc_frequency_factor": 3,
@@ -141,29 +144,80 @@ DEFAULT_BLUEPRINT_RAW = {
     "content_filters": {
         "url_tokens": [
             "/merch", "/store/", "/shop/", "/promo", "/marketplace",
-            "/bundle", "/access-pack", "/early-access", "/supporter-pack",
-            "/charity", "/giveaway", "/product/",
+            "/bundle", "/bundles", "/access-pack", "/early-access",
+            "/supporter-pack", "/charity", "/giveaway", "/product/",
+            "/login", "/signin", "/sign-in", "/signup", "/sign-up",
+            "/register", "/eula", "/volunteers", "/cosplay", "/contest",
+            "/contests", "github.com/search", "/.github/", "/.vscode/",
+            "/.idea/", "/node_modules/", "package-lock.json", "package.json",
+            "tsconfig.json", "docker-compose", "requirements.txt",
+            "settings.json", "launch.json", "license.md", "readme.md",
+            "contributing.md", "changelog.md",
         ],
         "title_tokens": [
             "marketplace", "store page", "product page", "official shop",
             "merchandise", "promotion", "discount", "t-shirt",
             "community contest", "community cosmetics", "charity",
-            "charity event",
+            "charity event", "sign in", "log in", "create an account",
+            "end user license", "start playing today", "play for free",
+            "player stats", "weapon stats", "usage stats", "farming guide",
+            "build guide", "leveling guide", "tier list", "package-lock",
+            "package.json", "tsconfig.json", "docker-compose",
+            "requirements.txt", "settings.json", "launch.json",
+            "license.md", "readme.md", "contributing.md", "dépôts git:",
+            "github search",
         ],
         "title_words": [
             "promo", "sale", "sales", "shop", "store", "merch", "shirt",
-            "apparel", "giveaway", "charity",
+            "apparel", "giveaway", "giveaways", "charity", "login",
+            "signin", "signup", "eula", "volunteers", "cosplay",
+            "contest", "contests", "bundles", "dockerfile",
+        ],
+        "exact_titles": [
+            "stats", "statistics", "login", "sign in", "log in", "readme",
+            "license", "changelog", "settings", "volunteers", "cosplay",
+            "merch", "bundles", "giveaway",
         ],
         "promotional_categories": [
-            "merchandise", "store", "sales", "community",
+            "merchandise", "store", "sales", "community", "cosplay",
+            "contests", "legal", "builds", "farming",
         ],
         "stat_markers": [
             "damage per second", "dps", "base damage", "critical chance",
-            "status chance", "patch history", "polarity", "drop table",
-            "offerings", "vendor offerings", "known bugs",
-            "build requirements",
-            "accuracy", "recoil", "noise level", "zoom", "disposition",
-            "mastery rank",
+            "status chance", "patch history", "polarity", "aura polarity",
+            "drop table", "offerings", "vendor offerings", "known bugs",
+            "build requirements", "accuracy", "recoil", "noise level",
+            "zoom", "disposition", "mastery rank", "sprint speed",
+            "ability strength", "ability duration", "ability range",
+            "ability efficiency",
+        ],
+        "repo_skip_dirs": [
+            ".git", ".github", ".vscode", ".idea", ".devcontainer",
+            ".husky", "node_modules", "dist", "build", "vendor",
+            "__pycache__", "coverage",
+        ],
+        "repo_skip_files": [
+            "license", "license.md", "license.txt", "readme", "readme.md",
+            "contributing.md", "code_of_conduct.md", "security.md",
+            "changelog.md", "package.json", "package-lock.json", "yarn.lock",
+            "pnpm-lock.yaml", "tsconfig.json", "jsconfig.json",
+            "settings.json", "launch.json", "tasks.json", "extensions.json",
+            "docker-compose.yml", "docker-compose.yaml", "dockerfile",
+            "requirements.txt", "constraints.txt", "pyproject.toml",
+            "setup.cfg", "cargo.toml", "cargo.lock", "go.mod", "go.sum",
+            "makefile",
+        ],
+        "sync_prequel_sequel_queries": [
+            "prequel origins", "sequel continuation", "spin-off chronicle",
+        ],
+        "sync_prequel_sequel_terms": [
+            "prequel", "prequels", "sequel", "sequels", "origin", "origins",
+            "spin-off", "spinoff", "prologue", "epilogue", "continuation",
+        ],
+        "sync_narrative_signals": [
+            "lore", "story", "history", "chronology", "timeline", "quest",
+            "quests", "arc", "saga", "chronicle", "codex", "biography",
+            "faction", "character", "politics",
         ],
     },
     "entity_types": {
@@ -236,7 +290,9 @@ DEFAULT_BLUEPRINT_RAW = {
                 r"(?:[a-zà-ÿ0-9-]+\s+){0,3}(?:weapon|rifle|shotgun|pistol"
                 r"|sword|blade|dagger|armor|equipment|cosmetic|skin|helmet"
                 r"|item|consumable|gear|resource|vehicle|spaceship|mechanic"
-                r"|status\s+effect|playable\s+class|exosuit|battlesuit|avatar"
+                r"|status\s+effect|playable\s+class|exosuit|battlesuit"
+                r"|biomechanical\s+suit|combat\s+suit|war-suit|exoskeleton"
+                r"|avatar"
                 r"|enemy\s+unit|boss\s+unit|arme|fusil|épée|lame|armure"
                 r"|équipement|cosmétique|objet|ressource|véhicule|vaisseau"
                 r"|mécanique|classe\s+jouable)\b",

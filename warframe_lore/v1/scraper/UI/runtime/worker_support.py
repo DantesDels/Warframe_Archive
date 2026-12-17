@@ -77,7 +77,7 @@ def merge_result_in_worker(
         return
     if not (result.get("ok") or result.get("cancelled")):
         return
-    if callable(on_status):
+    if callable(on_status) and not result.get("cancelled"):
         on_status(99, "Sauvegarde du workspace...")
     cloned = dict(raw)
     for key in _MUTATED_WORKSPACE_KEYS:

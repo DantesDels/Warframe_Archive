@@ -27,36 +27,50 @@ class PreviewWorker(QObject):
 
     finished = Signal(object)
 
-    def __init__(self, workspace: Any, universe: dict[str, Any], location: str) -> None:
+    def __init__(
+        self,
+        workspace: Any,
+        universe: dict[str, Any],
+        locations: str | list[str],
+    ) -> None:
         super().__init__()
         self.workspace = workspace
         self.universe = universe
-        self.location = location
+        raw = [locations] if isinstance(locations, str) else list(locations)
+        self.locations = [str(loc).strip() for loc in raw if str(loc).strip()]
+        self.location = self.locations[0] if self.locations else ""
 
     def run(self) -> None:
-        try:
-            ws_path = getattr(self.workspace, "path", None)
-            use_pw = False
-            if ws_path is not None:
-                store = SettingsStore(ws_path.parent / "settings.json")
-                use_pw = store.load().use_playwright
-            children = preview_child_candidates(
-                self.workspace,
-                self.universe,
-                self.location,
-                client=HttpClient(),
-                use_playwright=use_pw,
-            )
-            self.finished.emit({"ok": True, "count": len(children)})
-        except Exception as exc:  # noqa: BLE001
-            self.finished.emit({"ok": False, "error": str(exc)})
+        ws_path = getattr(self.workspace, "path", None)
+        use_pw = False
+        if ws_path is not None:
+            cfg = SettingsStore(ws_path.parent / "settings.json").load()
+            use_pw = cfg.use_playwright
+        client = HttpClient()
+        total, scanned, errors = 0, 0, []
+        for loc in self.locations:
+            try:
+                children = preview_child_candidates(
+                    self.workspace, self.universe, loc,
+                    client=client, use_playwright=use_pw,
+                )
+                total += len(children)
+                scanned += 1
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{loc}: {exc}")
+        if scanned > 0 or not errors:
+            self.finished.emit({
+                "ok": True, "count": total, "scanned": scanned, "errors": errors,
+            })
+        else:
+            self.finished.emit({"ok": False, "error": errors[0]})
 
 
 def start_preview(
     owner: Any,
     workspace: Any,
     universe: dict[str, Any],
-    location: str,
+    locations: str | list[str],
     on_change: Callable[[], None],
 ) -> None:
     """Launch a preview without blocking the UI thread."""
@@ -64,7 +78,7 @@ def start_preview(
     if existing is not None and existing.isRunning():
         return
     thread = QThread()
-    worker = PreviewWorker(workspace, universe, location)
+    worker = PreviewWorker(workspace, universe, locations)
     launcher = WorkLauncher()
     worker.moveToThread(thread)
     launcher.requested.connect(worker.run, Qt.ConnectionType.QueuedConnection)
@@ -85,11 +99,15 @@ def _finish(
     payload = result if isinstance(result, dict) else {}
     if payload.get("ok"):
         count = int(payload.get("count", 0))
-        QMessageBox.information(
-            None,
-            "Prévisualisation",
-            f"{count} page(s) enfant(s) ajoutée(s) comme candidats à valider.",
+        scanned = int(payload.get("scanned", 1))
+        errors = payload.get("errors") or []
+        scope = f" depuis {scanned} candidat(s)" if scanned > 1 else ""
+        extra = f" ({len(errors)} erreur(s))" if errors else ""
+        msg = (
+            f"{count} page(s) enfant(s) ajoutée(s){scope} "
+            f"comme candidats à valider{extra}."
         )
+        QMessageBox.information(None, "Prévisualisation", msg)
         on_change()
     else:
         QMessageBox.warning(

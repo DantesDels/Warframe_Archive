@@ -6,7 +6,14 @@ import re
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTableView
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QTableView,
+)
 
 SORT_ROLE = int(Qt.ItemDataRole.UserRole) + 2
 _NUM_RE = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*%?\s*$")
@@ -22,6 +29,27 @@ def sort_key(text: str) -> float | str:
     return text.casefold()
 
 
+def configure_table_view(
+    table: QTableView, *, multi_select: bool, editable: bool
+) -> None:
+    """Apply standard selection, edit-trigger and header defaults to a table."""
+    table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+    sel = QAbstractItemView.SelectionMode
+    mode = sel.ExtendedSelection if multi_select else sel.SingleSelection
+    table.setSelectionMode(mode)
+    tr = QAbstractItemView.EditTrigger
+    table.setEditTriggers(
+        tr.DoubleClicked | tr.EditKeyPressed if editable else tr.NoEditTriggers
+    )
+    table.setAlternatingRowColors(True)
+    table.setWordWrap(False)
+    vh = table.verticalHeader()
+    vh.setVisible(False)
+    vh.setDefaultSectionSize(32)
+    table.horizontalHeader().setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+    table.setSortingEnabled(True)
+
+
 def configure_header(
     header: QHeaderView,
     count: int,
@@ -29,15 +57,13 @@ def configure_header(
     equal_columns: bool,
     stretch_columns: list[int] | None,
 ) -> None:
-    """Apply interactive resizing and optional stretched primary column(s)."""
+    """Keep every column interactively resizable so user widths always stick."""
+    _ = (count, stretch_columns)
+    header.setVisible(True)
+    header.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+    header.setMinimumSectionSize(64)
     header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-    if equal_columns:
-        header.setStretchLastSection(True)
-        return
-    targets = stretch_columns if stretch_columns else [0]
-    for column in targets:
-        if 0 <= column < count:
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+    header.setStretchLastSection(equal_columns)
 
 
 def apply_column_sizing(
@@ -47,24 +73,29 @@ def apply_column_sizing(
     column_widths: dict[int, int],
     hidden_columns: set[int],
     elide_first: bool,
+    saved_widths: dict[int, int] | None = None,
+    stretch_columns: list[int] | None = None,
 ) -> None:
-    """Apply explicit widths, hidden columns and clamped auto-widths."""
-    header = table.horizontalHeader()
+    """Apply saved user widths first, else explicit/default clamped widths."""
+    saved = saved_widths or {}
+    primary = set(stretch_columns) if stretch_columns else {0}
     model = table.model()
     row_count = model.rowCount() if model is not None else 0
     for col in range(count):
         if col in hidden_columns:
             table.setColumnHidden(col, True)
             continue
-        if col in column_widths:
+        if col in saved:
+            table.setColumnWidth(col, saved[col])
+        elif col in column_widths:
             table.setColumnWidth(col, column_widths[col])
-        elif header.sectionResizeMode(col) != QHeaderView.ResizeMode.Stretch:
-            if row_count <= 80:
-                table.resizeColumnToContents(col)
-                w = max(76, min(260, table.columnWidth(col) + 16))
-                table.setColumnWidth(col, w)
-            else:
-                table.setColumnWidth(col, 120)
+        elif col in primary:
+            table.setColumnWidth(col, 340)
+        elif row_count <= 80:
+            table.resizeColumnToContents(col)
+            table.setColumnWidth(col, max(76, min(260, table.columnWidth(col) + 16)))
+        else:
+            table.setColumnWidth(col, 120)
     if elide_first:
         table.horizontalScrollBar().setValue(0)
 

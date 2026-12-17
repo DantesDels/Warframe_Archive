@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from .....graph_engine.triage.noise_policy import is_skipped_repo_path
 from ....json_collection.github_repo_helpers import (
     DATA_EXTS,
     download_repo_item,
@@ -59,7 +60,9 @@ class GithubRepoConnector:
                 if len(pages) >= max_pages:
                     break
                 itype, ipath = str(item.get("type") or ""), str(item.get("path") or "")
-                if itype == "dir" and depth < max_depth and ipath:
+                if not ipath or is_skipped_repo_path(ipath):
+                    continue
+                if itype == "dir" and depth < max_depth:
                     queue.append((ipath, depth + 1))
                     continue
                 if itype != "file" or Path(ipath).suffix.lower() not in DATA_EXTS:

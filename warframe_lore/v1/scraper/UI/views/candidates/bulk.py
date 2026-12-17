@@ -71,9 +71,12 @@ def _activate_one(
     loc = str(cand.get("location", "")).strip()
     ckey = canonical_locale_url_key(loc)
     existing = src_by_key.get((uid, ckey))
+    custom_title = str(cand.get("title", "")).strip()
     if existing is not None:
         existing["status"] = "approved"
         existing["selected"] = True
+        if custom_title:
+            existing["title"] = custom_title
         cand["status"] = "active"
         return
     base_id = f"src-{cand.get('id', 'cand')}"
@@ -84,7 +87,8 @@ def _activate_one(
     src_ids.add(sid)
     source = {
         "id": sid, "universeId": uid, "kind": cand.get("kind", "website"),
-        "location": loc, "status": "approved", "selected": True,
+        "location": loc, "title": custom_title,
+        "status": "approved", "selected": True,
         "score": cand.get("score", 0.5),
         "discoveredBy": cand.get("discoveredBy", "candidate"),
         "proof": cand.get("proof", ""),

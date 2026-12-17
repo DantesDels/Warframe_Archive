@@ -6,6 +6,7 @@ import hashlib
 import time
 from typing import Any, cast
 
+from ....modalities.doc_identity import disambiguate_generic_title, stable_document_id
 from ...collect.adapters import collect_pages
 from ...collect.language import detect_language
 from ...collect.wikitext import normalize_sections
@@ -61,7 +62,7 @@ def collect_source(
         if prev_hash == digest and prev_hash:
             reporter.skip("Contenu inchangé, ignoré", page.url)
             continue
-        docs.append(_doc(source, uid, page, text, digest))
+        docs.append(_doc(source, uid, page, text, digest, limits))
         updates.append({"url": str(page.url), "hash": digest, "title": str(page.title)})
     pending = cast(list[dict[str, str]], limits.get("pending_child_urls", []))
     if pending:
@@ -76,15 +77,19 @@ def _metadata(page: CollectedPage) -> dict[str, Any]:
 
 
 def _doc(
-    src: dict[str, Any], uid: str, page: CollectedPage, text: str, digest: str
+    src: dict[str, Any], uid: str, page: CollectedPage, text: str, digest: str,
+    limits: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     metadata = _metadata(page)
+    u_name = str((limits or {}).get("universe_name") or "")
+    url_s = str(page.url)
+    title_s = disambiguate_generic_title(str(page.title), url_s, u_name)[:180]
     return {
-        "id": _doc_id(src),
+        "id": _doc_id(src, url_s, title_s),
         "universeId": uid,
         "sourceId": src.get("id"),
-        "title": str(page.title)[:180],
-        "url": str(page.url),
+        "title": title_s,
+        "url": url_s,
         "docType": str(metadata.get("docType") or src.get("kind", "website")),
         "language": str(
             metadata.get("language") or _guess_lang(str(page.url), text)
@@ -113,8 +118,10 @@ def _structured(value: Any) -> list[dict[str, str]]:
     return normalize_sections(value)
 
 
-def _doc_id(source: dict[str, Any]) -> str:
+def _doc_id(source: dict[str, Any], url: str = "", title: str = "") -> str:
     base = str(source.get("id", "src"))
+    if url or title:
+        return stable_document_id(base, url, title)
     return f"doc-{base}-{int(time.time() * 1000) % 100000}-{time.time_ns() % 10000}"
 
 

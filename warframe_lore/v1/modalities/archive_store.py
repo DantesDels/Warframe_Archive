@@ -17,11 +17,11 @@ from ..scraper.storage import read_json, write_json
 from .archive_helpers import (
     extract_subject_keys,
     iter_raw_export_docs,
-    try_parse_inline_json,
+    parse_dialogue_doc,
 )
 from .classifier import DocumentModality, classify_document_modality
 from .dialogue_models import DialogueGraph
-from .dialogue_normalizer import normalize_dialogue_payload
+from .doc_identity import disambiguate_generic_title, unique_document_id
 
 
 @dataclass(slots=True)
@@ -57,36 +57,32 @@ class RawArchiveStore:
         self.root = Path(root_dir)
         self.entries: list[RawArchiveEntry] = []
         self.dialogue_graphs: list[DialogueGraph] = []
+        self._seen_ids: set[str] = set()
 
     def add_document(
-        self, doc: dict[str, Any], *,
-        source_modalities: list[str] | None = None,
+        self, doc: dict[str, Any], *, source_modalities: list[str] | None = None,
         dictionaries: dict[str, dict[str, str]] | None = None,
         policy: NoisePolicy | None = None,
     ) -> None:
         """Classify and store a document intact (or normalize if dialogue_graph)."""
         mod = classify_document_modality(doc, source_modalities=source_modalities)
-        doc_id = str(doc.get("id") or doc.get("name") or f"raw-{len(self.entries)}")
-        t = doc.get("title") or doc.get("page_title") or doc.get("name") or doc_id
-        title = str(t)
+        raw_id = str(doc.get("id") or doc.get("name") or "")
         url = str(doc.get("url") or doc.get("page_url") or doc.get("source_url") or "")
-        src_id = str(doc.get("sourceId") or doc.get("source_id") or doc_id)
+        raw_t = doc.get("title") or doc.get("page_title") or doc.get("name") or raw_id
+        title = disambiguate_generic_title(str(raw_t), url)
+        src_id = str(doc.get("sourceId") or doc.get("source_id") or raw_id)
+        doc_id = unique_document_id(self._seen_ids, raw_id, src_id, url, title)
         if mod == "dialogue_graph":
-            raw_dg = doc.get("dialogue_graph") or doc.get("data")
-            dgraph = normalize_dialogue_payload(
-                raw_dg or try_parse_inline_json(doc),
-                name=title, source_id=src_id, source_url=url, dictionaries=dictionaries,
-            )
-            if dgraph is not None:
-                self.dialogue_graphs.append(dgraph)
-                return
+            dg = parse_dialogue_doc(doc, title=title, source_id=src_id,
+                                    source_url=url, dictionaries=dictionaries)
+            if dg is not None:
+                return self.dialogue_graphs.append(dg)
         raw_txt = str(doc.get("content_markdown") or doc.get("content") or "").strip()
         text, cat = sanitize_wikitext(raw_txt), str(doc.get("category") or "")
-        if not text or is_noise_document(title, url, text, cat, policy=policy):
-            return
-        keys = extract_subject_keys(title, cat)
-        entry = RawArchiveEntry(doc_id, title, mod, text, url, src_id, cat, keys)
-        self.entries.append(entry)
+        if text and not is_noise_document(title, url, text, cat, policy=policy):
+            keys = extract_subject_keys(title, cat)
+            entry = RawArchiveEntry(doc_id, title, mod, text, url, src_id, cat, keys)
+            self.entries.append(entry)
 
     def save(self) -> None:
         """Persist intact entries and dialogue graphs under ``<root>/modalities``."""
@@ -126,14 +122,18 @@ class RawArchiveStore:
     ) -> None:
         e = RawArchiveEntry.from_dict(raw_row)
         if e.modality == "dialogue_graph":
-            dg = normalize_dialogue_payload(
-                try_parse_inline_json({"content": e.text}),
-                name=e.title or e.entry_id, source_id=e.source_id, source_url=e.url,
+            dg = parse_dialogue_doc(
+                {"content": e.text}, title=e.title or e.entry_id,
+                source_id=e.source_id, source_url=e.url,
             )
             if dg is not None:
-                self.dialogue_graphs.append(dg)
-                return
+                return self.dialogue_graphs.append(dg)
         e.text = sanitize_wikitext(e.text)
-        noisy = is_noise_document(e.title, e.url, e.text, e.category, policy=policy)
-        if e.text and not noisy:
+        e.title = disambiguate_generic_title(e.title, e.url)
+        e.entry_id = unique_document_id(
+            self._seen_ids, e.entry_id, e.source_id, e.url, e.title
+        )
+        if e.text and not is_noise_document(
+            e.title, e.url, e.text, e.category, policy=policy
+        ):
             self.entries.append(e)

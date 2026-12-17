@@ -21,6 +21,7 @@ from .formatting import display_universe_status
 from .runner_ui import handle_finished, start_execution
 from .runtime.app_lifecycle import start_graphql as _start_graphql
 from .runtime.app_lifecycle import stop_services as _stop_services
+from .state.column_widths import flush_all_column_widths, set_column_widths_path
 from .style import apply_theme
 from .workspace import WorkshopWorkspace
 
@@ -40,6 +41,7 @@ class AtelierApp(QMainWindow):
             Path(data_path) if data_path else default_data_dir() / "workspace.json"
         )
         self.settings_store = SettingsStore(self.data_path.parent / "settings.json")
+        set_column_widths_path(self.data_path.parent / "table_columns.json")
         self.workspace = workspace or WorkshopWorkspace(path=self.data_path)
         self.last_plan: Any = None
         self._thread: Any = None
@@ -58,6 +60,7 @@ class AtelierApp(QMainWindow):
         _start_graphql(self)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        flush_all_column_widths()
         _stop_services(self)
         super().closeEvent(event)
 

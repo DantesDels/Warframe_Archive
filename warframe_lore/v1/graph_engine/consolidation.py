@@ -71,9 +71,8 @@ def consolidate(
         for e in b.entities
         if (c := sanitize_cached_entity(e, blueprint)) is not None
     ]
-    raw_entities = sanitize_aliases(
-        raw_entities, blueprint, _corpus(sources, archive_store)
-    )
+    corpus = _corpus(sources, archive_store)
+    raw_entities = sanitize_aliases(raw_entities, blueprint, corpus)
     articles = blueprint.name_articles if blueprint else ()
     titles = blueprint.name_titles if blueprint else ()
     suffixes = blueprint.name_variant_suffixes if blueprint else ()
@@ -81,7 +80,10 @@ def consolidate(
         raw_entities, articles=articles, titles=titles, variant_suffixes=suffixes
     )
     priority = blueprint.entity_type_priority if blueprint else ()
-    entities, cross_map = dedupe_cross_type(entities, priority)
+    entities, cross_map = dedupe_cross_type(
+        entities, priority, articles=articles, titles=titles
+    )
+    entities = sanitize_aliases(entities, blueprint, corpus)
     for key, val in id_map.items():
         id_map[key] = cross_map.get(val, val)
     all_rels = [

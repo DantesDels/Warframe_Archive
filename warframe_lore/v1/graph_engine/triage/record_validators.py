@@ -15,6 +15,10 @@ _KV_CHAIN_RE = re.compile(
     r"^[a-z_]{2,24}\s*=\s*[^;=]+(?:;\s*[a-z_]{2,24}\s*=\s*[^;=]*)*\.?$",
     re.IGNORECASE,
 )
+_INLINE_KV_LEAK_RE = re.compile(
+    r"\b[a-z_]{2,24}\s*=\s*[^;\n]{1,60};\s*[a-z_]{2,24}\s*=",
+    re.IGNORECASE,
+)
 _EMPTY_COPULA_RE = re.compile(
     r"(?:^|\b)(?:is|are|was|were|est|sont|était|étaient)"
     r"(?:\s+(?:a|an|the|un|une|le|la|les|des))?\s*[—–\-:;.]*\s*$",
@@ -127,7 +131,7 @@ def looks_like_attr_pairs(text: str) -> bool:
 def clean_plain_label(raw: str) -> str:
     """Strip wikilinks, stray brackets and HTML markup from names, aliases or roles."""
     text = str(raw or "").strip()
-    if not text:
+    if not text or _INLINE_KV_LEAK_RE.search(text) or looks_like_attr_pairs(text):
         return ""
     cleaned = sanitize_wikitext(normalize_mixed_script(text), preserve_wikilinks=False)
     cleaned = re.sub(r"[\[\]<>]", "", cleaned)
@@ -140,18 +144,23 @@ def clean_fact_statement(raw: str) -> str:
     if not raw:
         return ""
     stripped = raw.strip()
-    if stripped.startswith(";") or _CHUNK_LABEL_RE.match(stripped):
+    bad_head = stripped.startswith(";") or bool(_CHUNK_LABEL_RE.match(stripped))
+    bad_kv = (
+        bool(_META_LEAK_RE.search(stripped))
+        or bool(_INLINE_KV_LEAK_RE.search(stripped))
+        or looks_like_attr_pairs(stripped)
+    )
+    if bad_head or bad_kv:
         return ""
-    if _META_LEAK_RE.search(stripped) or looks_like_attr_pairs(stripped):
-        return ""
-    cleaned = " ".join(
-        sanitize_wikitext(
-            normalize_mixed_script(stripped), preserve_wikilinks=True
-        ).split()
-    ).strip()
+    san = sanitize_wikitext(normalize_mixed_script(stripped), preserve_wikilinks=False)
+    cleaned = " ".join(san.split()).strip()
     if not cleaned or len(cleaned) < 6:
         return ""
-    if _META_LEAK_RE.search(cleaned) or _EMPTY_COPULA_RE.search(cleaned):
+    if (
+        _META_LEAK_RE.search(cleaned)
+        or _INLINE_KV_LEAK_RE.search(cleaned)
+        or _EMPTY_COPULA_RE.search(cleaned)
+    ):
         return ""
     if cleaned.endswith(("—", "–", "-")) and len(cleaned.split()) <= 5:
         return ""
@@ -163,12 +172,9 @@ def clean_evolution_note(raw: str) -> str:
     text = str(raw or "").strip()
     if not text or _LEAK_ASSIGN_RE.search(text) or _META_LEAK_RE.search(text):
         return ""
-    clean = " ".join(
-        sanitize_wikitext(normalize_mixed_script(text), preserve_wikilinks=True).split()
-    ).strip()
-    if not clean or looks_like_attr_pairs(clean):
-        return ""
-    return clean[:400]
+    san = sanitize_wikitext(normalize_mixed_script(text), preserve_wikilinks=False)
+    clean = " ".join(san.split()).strip()
+    return "" if (not clean or looks_like_attr_pairs(clean)) else clean[:400]
 
 
 def clean_arc_or_era_label(raw: str) -> str:

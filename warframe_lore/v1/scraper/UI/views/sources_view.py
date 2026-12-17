@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..state.column_widths import bind_table_column_widths
 from .delegates import SourceDelegate
 from .source_model import SourceTableModel
 from .sources_actions import build_actions
@@ -54,11 +55,9 @@ class SourcesView(QWidget):
         header = self.table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setMinimumSectionSize(90)
-        self.table.setColumnWidth(1, 110)
-        self.table.setColumnWidth(2, 120)
-        self.table.setColumnWidth(3, 145)
+        self._width_binder = bind_table_column_widths(self.table, "sources_table")
+        self._width_binder.apply_saved({0: 360, 1: 110, 2: 120, 3: 145})
         selection_model = self.table.selectionModel()
         if selection_model is not None:
             selection_model.selectionChanged.connect(lambda *_a: self.sync_actions())

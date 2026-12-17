@@ -78,6 +78,8 @@ _DOC_STREAM_CANDIDATES = (
 
 def load_document_titles(export_dir: Path) -> dict[str, str]:
     """Map document ids to titles from JSONL or JSON corpus exports."""
+    from ..modalities.doc_identity import disambiguate_generic_title
+
     titles: dict[str, str] = {}
     stream_path = next(
         (
@@ -95,9 +97,10 @@ def load_document_titles(export_dir: Path) -> dict[str, str]:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        title = str(row.get("title") or row.get("page_title") or "").strip()
+        raw_title = str(row.get("title") or row.get("page_title") or "").strip()
         doc_id = str(row.get("id") or "")
         url = str(row.get("url") or row.get("page_url") or "").strip()
+        title = disambiguate_generic_title(raw_title, url) if raw_title else ""
         if url and title:
             titles[url] = title
         if doc_id and title:

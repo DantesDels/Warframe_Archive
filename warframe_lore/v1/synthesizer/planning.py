@@ -87,12 +87,12 @@ def build_plans(graph: KnowledgeGraph, blueprint: Blueprint) -> list[NotePlan]:
         cids = {f.source_id for f in ent.facts} | {
             s for r in graph.neighbors(eid) for s in r.source_ids
         }
+        refs = set() if ent.entity_type == "arc" else refs_for_chunks(graph, cids)
         plans.append(
             NotePlan(
                 path, pay, body, fields=flds, self_name=ent.name,
                 narrative_context=n_ctx, search_names=[ent.name, *ent.aliases],
-                entity_type=ent.entity_type,
-                referenced_sources=refs_for_chunks(graph, cids),
+                entity_type=ent.entity_type, referenced_sources=refs,
             )
         )
     entity_name_keys = {canonical_key(e.name) for e in graph.entities.values()}
@@ -109,11 +109,10 @@ def build_plans(graph: KnowledgeGraph, blueprint: Blueprint) -> list[NotePlan]:
             "tags": ["arc"], "sources_count": len(pay["sources"]),
         }
         c_body = render_community_note(graph, comm, blueprint, c_path)
-        refs = refs_for_chunks(graph, set(pay["sources"].keys()))
         plans.append(
             NotePlan(
                 n_path, pay, c_body, fields=flds, search_names=[comm.label],
-                entity_type="arc", referenced_sources=refs,
+                entity_type="arc", referenced_sources=set(),
             )
         )
         c_canv = community_canvas(graph, comm, blueprint, e_paths)

@@ -8,14 +8,18 @@ from .template_clean import replace_template
 
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _BLOCK_TAG_RE = re.compile(
-    r"<(gallery|tabber|noinclude|imagemap|timeline|ref)\b[^>]*>.*?</\1>",
+    r"<(gallery|tabber|noinclude|imagemap|timeline|ref|templatestyles|style|script|svg)"
+    r"\b[^>]*>.*?</\1>",
     re.DOTALL | re.IGNORECASE,
 )
 _VOID_TAG_RE = re.compile(
-    r"</?(?:section|nowiki|onlyinclude|includeonly|ref|tabber|gallery|br|hr)\b[^>]*/?>",
+    r"</?(?:section|nowiki|onlyinclude|includeonly|ref|tabber|gallery|templatestyles"
+    r"|div|span|u|b|i|em|strong|small|big|center|font|sup|sub|p|br|hr"
+    r"|table|tr|td|th|thead|tbody)\b[^>]*/?>",
     re.IGNORECASE,
 )
-_MAGIC_WORD_RE = re.compile(r"__[A-Z_]{3,}__")
+_DATA_URI_RE = re.compile(r"data:image/[^\s\"')>]+", re.IGNORECASE)
+_MAGIC_WORD_RE = re.compile(r"__[A-Z_]{3,}__", re.IGNORECASE)
 _FILE_CAT_RE = re.compile(
     r"\[\[(?:File|Fichier|Image|Media|Category|Catégorie|Categorie):"
     r"(?:[^\[\]]|\[\[[^\]]*\]\])*\]\]",
@@ -41,7 +45,7 @@ _RAW_PIPE_KV_RE = re.compile(r"^\s*\|\s*[A-Za-z0-9_ -]{1,36}\s*=.*$", re.MULTILI
 _WIKI_LINK_RE = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]")
 _EXT_LINK_RE = re.compile(r"\[(https?://[^\s\]]+)(?:\s+([^\]]+))?\]")
 _BROKEN_LINK_TAIL_RE = re.compile(
-    r"(?:^|(?<=\s))[^\[\]\n|]{0,60}\|([^\[\]\n|]{1,80})\]\]"
+    r"(?:^|(?<=[\s(]))[^\[\]\n|]{1,80}\|([^\[\]\n|]{1,80})\]\]"
 )
 _NON_NARRATIVE_SECTION_RE = re.compile(
     r"(?im)^(?:#{2,4}\s+|={2,4}\s*)"
@@ -72,15 +76,18 @@ def strip_non_narrative_sections(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
 
+def _clean_unbalanced_segment(segment: str) -> str:
+    cleaned = _BROKEN_LINK_TAIL_RE.sub(r"\1", segment)
+    return cleaned.replace("[[", "").replace("]]", "")
+
+
 def _strip_orphan_brackets(text: str, *, preserve_wikilinks: bool) -> str:
     if not preserve_wikilinks:
-        cleaned = _BROKEN_LINK_TAIL_RE.sub(r"\1", text)
-        return cleaned.replace("[[", "").replace("]]", "")
-    # Keep balanced [[...]] tokens while dropping unmatched orphan brackets.
+        return _clean_unbalanced_segment(text)
     parts = re.split(r"(\[\[[^\[\]\n]+\]\])", text)
     return "".join(
         part if part.startswith("[[") and part.endswith("]]")
-        else part.replace("[[", "").replace("]]", "")
+        else _clean_unbalanced_segment(part)
         for part in parts
     )
 
@@ -90,6 +97,7 @@ def sanitize_wikitext(text: str, *, preserve_wikilinks: bool = False) -> str:
     if not text:
         return ""
     cleaned = _HTML_COMMENT_RE.sub("", text)
+    cleaned = _DATA_URI_RE.sub("", cleaned)
     cleaned = _BLOCK_TAG_RE.sub("", cleaned)
     cleaned = _VOID_TAG_RE.sub("", cleaned)
     cleaned = _MAGIC_WORD_RE.sub("", cleaned)

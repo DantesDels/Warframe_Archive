@@ -6,7 +6,10 @@ from collections.abc import Collection
 from typing import Any
 
 from ...modalities.retriever import RawArchiveRetriever
-from ...scraper.collect.wikitext.sanitize import sanitize_wikitext
+from ...scraper.collect.wikitext.sanitize import (
+    sanitize_wikitext,
+    strip_non_narrative_sections,
+)
 from ...scraper.semantic.models import canonical_key
 from ..domains.llm_writer import deterministic_prose
 
@@ -30,13 +33,18 @@ def build_rag_dossier(
     if retriever is not None and names:
         canonical = names[:1]
         entries = retriever.retrieve_entries(
-            canonical, top_k=4, referenced_sources=referenced_sources
+            canonical,
+            top_k=4,
+            referenced_sources=referenced_sources,
+            require_subject_match=True,
         )
         for idx, entry in enumerate(entries):
-            clean_txt = sanitize_wikitext(entry.text)[:1_500]
-            parts.append(
-                f"[SOURCE {idx + 1} ({entry.modality}) — {entry.title}]\n{clean_txt}"
-            )
+            clean_txt = strip_non_narrative_sections(
+                sanitize_wikitext(entry.text)
+            )[:1_500]
+            if clean_txt:
+                hdr = f"[SOURCE {idx + 1} ({entry.modality}) — {entry.title}]"
+                parts.append(f"{hdr}\n{clean_txt}")
         convos = retriever.retrieve_conversations(
             canonical, max_conversations=2, referenced_sources=referenced_sources
         )
@@ -69,7 +77,8 @@ def deterministic_deep_fallback(
     lead_key = canonical_key(lead)
     excerpts: list[str] = []
     for entry in entries:
-        clean = sanitize_wikitext(entry.text).strip()[:900]
+        stripped = strip_non_narrative_sections(sanitize_wikitext(entry.text))
+        clean = stripped.strip()[:900]
         ckey = canonical_key(clean[:160])
         if clean and ckey and ckey not in lead_key:
             excerpts.append(clean)
